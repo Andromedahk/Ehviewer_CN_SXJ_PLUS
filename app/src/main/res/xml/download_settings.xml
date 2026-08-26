@@ -23,6 +23,11 @@
         app:allowDividerAbove="true"
         app:iconSpaceReserved="false" />
 
+    <com.hippo.ehviewer.preference.SmbSourceStoragePreference
+        android:key="source_storage"
+        android:title="@string/settings_download_source_storage"
+        app:iconSpaceReserved="false" />
+
     <com.hippo.preference.SwitchPreference
         android:defaultValue="false"
         android:key="media_scan"

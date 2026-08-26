@@ -55,6 +55,7 @@ import com.hippo.ehviewer.client.data.userTag.UserTagList;
 import com.hippo.ehviewer.download.ArchiverDownloadCompleter;
 import com.hippo.ehviewer.download.DownloadManager;
 import com.hippo.ehviewer.spider.SpiderDen;
+import com.hippo.ehviewer.smb.SmbStorage;
 import com.hippo.ehviewer.ui.CommonOperations;
 import com.hippo.lib.image.Image;
 //import com.hippo.lib.image.Image1;
@@ -177,6 +178,8 @@ public class EhApplication extends RecordingApplication {
         GetText.initialize(this);
         StatusCodeException.initialize(this);
         Settings.initialize(this);
+        SmbStorage.initialize(this);
+        UniFile.addUriHandler(SmbStorage.uriHandler());
         ArchiverDownloadCompleter.resumePendingDownloads(this);
         ReadableTime.initialize(this);
         Html.initialize(this);
@@ -782,4 +785,3 @@ public class EhApplication extends RecordingApplication {
     }
 
 }
-

@@ -36,6 +36,7 @@ import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.spider.SpiderInfo
 import com.hippo.ehviewer.spider.SpiderQueen
+import com.hippo.ehviewer.spider.GalleryStorageManifest
 import com.hippo.lib.yorozuya.IOUtils
 import com.hippo.unifile.UniFile
 import com.hippo.util.ExceptionUtils.throwIfFatal
@@ -127,6 +128,10 @@ class RestoreDownloadPreference : Preference {
                 restoreItem.gid = gid
                 restoreItem.token = token
                 restoreItem.dirname = file.getName()
+                GalleryStorageManifest.read(file)?.let {
+                    restoreItem.storageType = it.storageType
+                    restoreItem.storageProfileId = it.profileId
+                }
                 return restoreItem
             } catch (e: IOException) {
                 FirebaseCrashlytics.getInstance().recordException(e)
@@ -257,6 +262,7 @@ class RestoreDownloadPreference : Preference {
                             mManager.addDownload(item, null)
                             // Put download dir to DB
                             EhDB.putDownloadDirname(item.gid, item.dirname)
+                            EhDB.putDownloadStorage(item.gid, item.storageType, item.storageProfileId)
                             count++
                         }
                         i++
@@ -280,6 +286,8 @@ class RestoreDownloadPreference : Preference {
 
     private class RestoreItem : GalleryInfo {
         var dirname: String? = null
+        var storageType: String = Settings.SOURCE_STORAGE_LOCAL
+        var storageProfileId: String? = null
 
         override fun describeContents(): Int {
             return 0
@@ -288,12 +296,16 @@ class RestoreDownloadPreference : Preference {
         override fun writeToParcel(dest: Parcel, flags: Int) {
             super.writeToParcel(dest, flags)
             dest.writeString(this.dirname)
+            dest.writeString(this.storageType)
+            dest.writeString(this.storageProfileId)
         }
 
         constructor()
 
         protected constructor(`in`: Parcel) : super(`in`) {
             this.dirname = `in`.readString()
+            this.storageType = `in`.readString() ?: Settings.SOURCE_STORAGE_LOCAL
+            this.storageProfileId = `in`.readString()
         }
 
         companion object {

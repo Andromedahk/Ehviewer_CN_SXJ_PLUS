@@ -53,6 +53,7 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
         super.stop();
 
         if (mSpiderQueen != null) {
+            mSpiderQueen.onReaderStopped();
             mSpiderQueen.removeOnSpiderListener(this);
             // Activity recreate may called, so wait 3000s
             SimpleHandler.getInstance().postDelayed(new ReleaseTask(mSpiderQueen), 3000);
@@ -66,6 +67,13 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
             return mSpiderQueen.getStartPage();
         } else {
             return super.getStartPage();
+        }
+    }
+
+    @Override
+    public void onCurrentPageChanged(int page) {
+        if (mSpiderQueen != null) {
+            mSpiderQueen.onCurrentPageChanged(page);
         }
     }
 

@@ -18,7 +18,10 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import androidx.core.graphics.drawable.toDrawable
 import com.hippo.ehviewer.EhApplication
+import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.nio.channels.FileChannel
 import kotlin.math.max
 import kotlin.math.min
@@ -247,13 +250,33 @@ class Image private constructor(
         }
 
         @JvmStatic
-        fun decode(stream: FileInputStream, hardware: Boolean = true): Image? {
+        fun decode(stream: InputStream, hardware: Boolean = true): Image? {
+            var temporaryFile: File? = null
             try {
-                return Image(stream, hardware = hardware)
+                if (stream is FileInputStream) {
+                    return Image(stream, hardware = hardware)
+                }
+
+                // ImageDecoder requires a seekable source. Streams returned by SMB and some
+                // Storage Access Framework providers are not seekable, so stage only the page
+                // currently being decoded in the app cache and remove it immediately afterwards.
+                temporaryFile = File.createTempFile(
+                    "ehviewer-image-",
+                    ".tmp",
+                    EhApplication.getInstance().cacheDir,
+                )
+                FileOutputStream(temporaryFile).use { output ->
+                    stream.copyTo(output)
+                }
+                FileInputStream(temporaryFile).use { localStream ->
+                    return Image(localStream, hardware = hardware)
+                }
             } catch (e: Exception) {
                 e.printStackTrace()
                 Analytics.recordException(e)
                 return null
+            } finally {
+                temporaryFile?.delete()
             }
         }
 

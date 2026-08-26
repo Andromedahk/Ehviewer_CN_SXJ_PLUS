@@ -35,7 +35,7 @@ class ThumbDataContainer(private val mInfo: DownloadInfo) : DataContainer {
 
     private fun ensureFile() {
         if (mFile == null) {
-            val dir = SpiderDen.getGalleryDownloadDir(mInfo)
+            val dir = SpiderDen.getGalleryMetadataDir(mInfo)
             if (dir != null && dir.isDirectory()) {
                 mFile = dir.createFile(".thumb")
             }

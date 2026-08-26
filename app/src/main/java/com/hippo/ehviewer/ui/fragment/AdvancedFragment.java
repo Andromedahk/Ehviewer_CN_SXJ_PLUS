@@ -35,6 +35,7 @@ import com.hippo.ehviewer.AppConfig;
 import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.R;
+import com.hippo.ehviewer.spider.SpiderDen;
 import com.hippo.ehviewer.ui.wifi.WiFiClientActivity;
 import com.hippo.ehviewer.ui.wifi.WiFiServerActivity;
 import com.hippo.ehviewer.widget.ProgressHelper;
@@ -54,6 +55,7 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
 
     private static final String KEY_DUMP_LOGCAT = "dump_logcat";
     private static final String KEY_CLEAR_MEMORY_CACHE = "clear_memory_cache";
+    private static final String KEY_READ_CACHE_SIZE = "read_cache_size";
     private static final String KEY_APP_LANGUAGE = "app_language";
     private static final String KEY_IMPORT_DATA = "import_data";
     private static final String KEY_WIFI_SERVER = "wifi_server";
@@ -70,6 +72,7 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
 
         Preference dumpLogcat = findPreference(KEY_DUMP_LOGCAT);
         Preference clearMemoryCache = findPreference(KEY_CLEAR_MEMORY_CACHE);
+        Preference readCacheSize = findPreference(KEY_READ_CACHE_SIZE);
         Preference appLanguage = findPreference(KEY_APP_LANGUAGE);
         Preference importData = findPreference(KEY_IMPORT_DATA);
         Preference socketData = findPreference(KEY_WIFI_SERVER);
@@ -82,6 +85,7 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
         clientData.setOnPreferenceClickListener(this);
 
         appLanguage.setOnPreferenceChangeListener(this);
+        readCacheSize.setOnPreferenceChangeListener(this);
     }
 
     @Override
@@ -191,6 +195,14 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
         if (KEY_APP_LANGUAGE.equals(key)) {
             ((EhApplication) getActivity().getApplication()).recreate();
             return true;
+        }
+        if (KEY_READ_CACHE_SIZE.equals(key)) {
+            try {
+                SpiderDen.setReadCacheSizeMegabytes(Integer.parseInt(String.valueOf(newValue)));
+                return true;
+            } catch (NumberFormatException e) {
+                return false;
+            }
         }
         return false;
     }

@@ -32,7 +32,7 @@ public class EhDaoGenerator {
     private static final String OUT_DIR = "app/src/main/java";
     private static final String DELETE_DIR = OUT_DIR+"/com/hippo/ehviewer/dao";
 
-    private static final int VERSION = 6;
+    private static final int VERSION = 8;
 
     private static final String DOWNLOAD_INFO_PATH = OUT_DIR+"/com/hippo/ehviewer/dao/DownloadInfo.java";
     private static final String HISTORY_INFO_PATH = OUT_DIR+"/com/hippo/ehviewer/dao/HistoryInfo.java";
@@ -207,6 +207,8 @@ public class EhDaoGenerator {
         entity.setClassNameDao("DownloadDirnameDao");
         entity.addLongProperty("gid").primaryKey().notNull();
         entity.addStringProperty("dirname");
+        entity.addStringProperty("storageType");
+        entity.addStringProperty("storageProfileId");
     }
 
     private static void addHistoryInfo(Schema schema) {

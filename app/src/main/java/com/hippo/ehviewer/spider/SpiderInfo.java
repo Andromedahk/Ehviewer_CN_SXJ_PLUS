@@ -16,7 +16,7 @@
 
 package com.hippo.ehviewer.spider;
 
-import static com.hippo.ehviewer.spider.SpiderDen.getGalleryDownloadDir;
+import static com.hippo.ehviewer.spider.SpiderDen.getGalleryMetadataDir;
 import static com.hippo.ehviewer.spider.SpiderQueen.SPIDER_INFO_FILENAME;
 
 import android.content.Context;
@@ -249,7 +249,7 @@ public class SpiderInfo {
     }
 
     public synchronized void writeNewSpiderInfoToLocal(@NonNull SpiderDen spiderDen, Context context) {
-        UniFile downloadDir = spiderDen.getDownloadDir();
+        UniFile downloadDir = spiderDen.getMetadataDir();
         if (downloadDir != null) {
             UniFile file = downloadDir.createFile(SPIDER_INFO_FILENAME);
             try {
@@ -274,7 +274,7 @@ public class SpiderInfo {
 
     public static SpiderInfo getSpiderInfo(GalleryInfo info) {
         SpiderInfo spiderInfo;
-        UniFile mDownloadDir = getGalleryDownloadDir(info);
+        UniFile mDownloadDir = getGalleryMetadataDir(info);
         if (mDownloadDir != null && mDownloadDir.isDirectory()) {
             UniFile file = mDownloadDir.findFile(SPIDER_INFO_FILENAME);
             spiderInfo = SpiderInfo.read(file);

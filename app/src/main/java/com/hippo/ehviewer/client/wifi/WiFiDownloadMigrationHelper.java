@@ -5,6 +5,8 @@ import androidx.annotation.Nullable;
 
 import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.Settings;
+import com.hippo.ehviewer.gallery.GalleryProvider2;
+import com.hippo.ehviewer.spider.GalleryStorageManifest;
 import com.hippo.ehviewer.spider.SpiderQueen;
 import com.hippo.lib.yorozuya.IOUtils;
 import com.hippo.unifile.UniFile;
@@ -16,9 +18,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public final class WiFiDownloadMigrationHelper {
 
@@ -60,6 +64,9 @@ public final class WiFiDownloadMigrationHelper {
     public static final class GalleryDirEntry {
         public long gid;
         public String dirname;
+        public UniFile metadataDir;
+        public UniFile sourceDir;
+        /** Local metadata directory retained for compatibility with older callers. */
         public UniFile dir;
     }
 
@@ -94,7 +101,19 @@ public final class WiFiDownloadMigrationHelper {
             GalleryDirEntry entry = new GalleryDirEntry();
             entry.gid = gid;
             entry.dirname = dirname;
+            entry.metadataDir = file;
             entry.dir = file;
+            boolean hadBinding = EhDB.hasDownloadStorageBinding(gid);
+            EhDB.putDownloadDirname(gid, dirname);
+            if (!hadBinding) {
+                GalleryStorageManifest.Binding binding = GalleryStorageManifest.read(file);
+                if (binding != null) {
+                    EhDB.putDownloadStorage(gid, binding.storageType, binding.profileId);
+                }
+            }
+            UniFile sourceRoot = Settings.getSourceLocation(
+                    EhDB.getDownloadStorageType(gid), EhDB.getDownloadStorageProfileId(gid));
+            entry.sourceDir = sourceRoot != null ? sourceRoot.subFile(dirname) : null;
             result.add(entry);
         }
         return result;
@@ -117,6 +136,33 @@ public final class WiFiDownloadMigrationHelper {
         List<FileMeta> list = new ArrayList<>();
         collectFiles(dir, "", list);
         return list;
+    }
+
+    /** Scans a gallery as one virtual directory across local metadata and source images. */
+    @NonNull
+    public static List<FileMeta> scanGalleryEntry(@NonNull GalleryDirEntry entry) {
+        List<FileMeta> result = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        for (FileMeta meta : scanGalleryDir(entry.metadataDir)) {
+            if (!GalleryStorageManifest.FILENAME.equals(meta.name) && names.add(meta.name)) {
+                result.add(meta);
+            }
+        }
+        if (entry.sourceDir != null &&
+                !entry.sourceDir.getUri().equals(entry.metadataDir.getUri())) {
+            for (FileMeta meta : scanGalleryDir(entry.sourceDir)) {
+                if (names.add(meta.name)) result.add(meta);
+            }
+        }
+        return result;
+    }
+
+    @Nullable
+    public static UniFile resolveEntryFile(@NonNull GalleryDirEntry entry,
+                                           @NonNull String relPath) {
+        UniFile root = isSourceImagePath(relPath) && entry.sourceDir != null ?
+                entry.sourceDir : entry.metadataDir;
+        return resolveFileInGallery(root, relPath);
     }
 
     private static void collectFiles(@NonNull UniFile dir, @NonNull String prefix,
@@ -162,6 +208,10 @@ public final class WiFiDownloadMigrationHelper {
 
     @Nullable
     public static UniFile ensureGalleryDir(long gid, @NonNull String dirname) {
+        if (!EhDB.hasDownloadStorageBinding(gid)) {
+            EhDB.putDownloadStorage(gid, Settings.getSourceStorageType(),
+                    Settings.getSourceStorageProfileId());
+        }
         UniFile dir = resolveGalleryDir(gid, dirname);
         if (dir == null) {
             UniFile root = getDownloadRoot();
@@ -177,17 +227,22 @@ public final class WiFiDownloadMigrationHelper {
             if (!dir.ensureDir()) {
                 return null;
             }
-            EhDB.putDownloadDirname(gid, dirname);
         }
+        EhDB.putDownloadDirname(gid, dirname);
+        UniFile sourceRoot = Settings.getSourceLocation(
+                EhDB.getDownloadStorageType(gid), EhDB.getDownloadStorageProfileId(gid));
+        UniFile sourceDir = sourceRoot != null ? sourceRoot.subFile(dirname) : null;
+        if (sourceDir == null || !sourceDir.ensureDir()) return null;
+        GalleryStorageManifest.write(dir, gid);
         return dir;
     }
 
     @NonNull
-    public static List<String> filterFilesNeeded(@NonNull UniFile galleryDir,
+    public static List<String> filterFilesNeeded(long gid, @NonNull UniFile galleryDir,
             @NonNull List<FileMeta> remoteFiles) {
         List<String> needed = new ArrayList<>();
         for (FileMeta meta : remoteFiles) {
-            UniFile local = resolveFileInGallery(galleryDir, meta.name);
+            UniFile local = resolveGalleryFile(gid, galleryDir, meta.name);
             if (local == null || !local.isFile()) {
                 needed.add(meta.name);
                 continue;
@@ -216,9 +271,42 @@ public final class WiFiDownloadMigrationHelper {
         return current;
     }
 
-    public static boolean writeChunk(@NonNull UniFile galleryDir, @NonNull String relPath,
+    @Nullable
+    public static UniFile resolveGalleryFile(long gid, @NonNull UniFile metadataDir,
+                                             @NonNull String relPath) {
+        UniFile root = metadataDir;
+        if (isSourceImagePath(relPath)) {
+            UniFile sourceRoot = Settings.getSourceLocation(
+                    EhDB.getDownloadStorageType(gid), EhDB.getDownloadStorageProfileId(gid));
+            String dirname = metadataDir.getName();
+            if (sourceRoot == null || dirname == null) return null;
+            root = sourceRoot.subFile(dirname);
+            if (root == null) return null;
+        }
+        return resolveFileInGallery(root, relPath);
+    }
+
+    private static boolean isSourceImagePath(@NonNull String relPath) {
+        if (relPath.indexOf('/') >= 0) return false;
+        String lower = relPath.toLowerCase(Locale.US);
+        for (String extension : GalleryProvider2.SUPPORT_IMAGE_EXTENSIONS) {
+            if (lower.endsWith(extension)) return true;
+        }
+        return false;
+    }
+
+    public static boolean writeChunk(long gid, @NonNull UniFile galleryDir, @NonNull String relPath,
             @NonNull byte[] data, long offset) throws IOException {
-        UniFile target = resolveFileForWrite(galleryDir, relPath);
+        UniFile targetRoot = galleryDir;
+        if (isSourceImagePath(relPath)) {
+            UniFile sourceRoot = Settings.getSourceLocation(
+                    EhDB.getDownloadStorageType(gid), EhDB.getDownloadStorageProfileId(gid));
+            String dirname = galleryDir.getName();
+            if (sourceRoot == null || dirname == null) return false;
+            targetRoot = sourceRoot.subFile(dirname);
+            if (targetRoot == null || !targetRoot.ensureDir()) return false;
+        }
+        UniFile target = resolveFileForWrite(targetRoot, relPath);
         if (target == null) {
             return false;
         }

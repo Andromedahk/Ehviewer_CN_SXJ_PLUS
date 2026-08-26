@@ -38,7 +38,7 @@ class DownloadSpiderInfoExecutor(
 
     private fun getSpiderInfo(info: GalleryInfo): SpiderInfo? {
         val spiderInfo: SpiderInfo?
-        val mDownloadDir = SpiderDen.getGalleryDownloadDir(info)
+        val mDownloadDir = SpiderDen.getGalleryMetadataDir(info)
         if (mDownloadDir != null && mDownloadDir.isDirectory()) {
             val file = mDownloadDir.findFile(SpiderQueen.SPIDER_INFO_FILENAME)
             spiderInfo = SpiderInfo.read(file)

@@ -12,6 +12,8 @@ public class DownloadDirname {
     @Id
     private long gid;
     private String dirname;
+    private String storageType;
+    private String storageProfileId;
 
     @Generated
     public DownloadDirname() {
@@ -22,9 +24,11 @@ public class DownloadDirname {
     }
 
     @Generated
-    public DownloadDirname(long gid, String dirname) {
+    public DownloadDirname(long gid, String dirname, String storageType, String storageProfileId) {
         this.gid = gid;
         this.dirname = dirname;
+        this.storageType = storageType;
+        this.storageProfileId = storageProfileId;
     }
 
     public long getGid() {
@@ -41,6 +45,22 @@ public class DownloadDirname {
 
     public void setDirname(String dirname) {
         this.dirname = dirname;
+    }
+
+    public String getStorageType() {
+        return storageType;
+    }
+
+    public void setStorageType(String storageType) {
+        this.storageType = storageType;
+    }
+
+    public String getStorageProfileId() {
+        return storageProfileId;
+    }
+
+    public void setStorageProfileId(String storageProfileId) {
+        this.storageProfileId = storageProfileId;
     }
 
 }

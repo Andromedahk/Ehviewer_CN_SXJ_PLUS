@@ -308,7 +308,7 @@ public class WiFiServerActivity extends ToolbarActivity implements AdapterView.O
                 }
                 WiFiDownloadMigrationHelper.GalleryDirEntry entry = entries.get(i);
                 List<WiFiDownloadMigrationHelper.FileMeta> files =
-                        WiFiDownloadMigrationHelper.scanGalleryDir(entry.dir);
+                        WiFiDownloadMigrationHelper.scanGalleryEntry(entry);
                 String key = dirKey(entry.gid, entry.dirname);
                 dirEntryMap.put(key, entry);
                 Map<String, WiFiDownloadMigrationHelper.FileMeta> metaMap = new HashMap<>();
@@ -437,7 +437,7 @@ public class WiFiServerActivity extends ToolbarActivity implements AdapterView.O
 
     private boolean sendFileChunks(@NonNull WiFiDownloadMigrationHelper.GalleryDirEntry entry,
             @NonNull WiFiDownloadMigrationHelper.FileMeta meta) {
-        UniFile file = WiFiDownloadMigrationHelper.resolveFileInGallery(entry.dir, meta.name);
+        UniFile file = WiFiDownloadMigrationHelper.resolveEntryFile(entry, meta.name);
         if (file == null || !file.isFile()) {
             return false;
         }
