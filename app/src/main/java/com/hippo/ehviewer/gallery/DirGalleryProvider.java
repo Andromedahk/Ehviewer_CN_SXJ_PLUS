@@ -33,7 +33,6 @@ import com.hippo.lib.yorozuya.IOUtils;
 import com.hippo.lib.yorozuya.StringUtils;
 import com.hippo.lib.yorozuya.thread.PriorityThread;
 
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -225,7 +224,7 @@ public class DirGalleryProvider extends GalleryProvider2 implements Runnable {
             try {
                 is = files[index].openInputStream();
 //                Image image = Image.decode(is, true);
-                Image image = Image.decode((FileInputStream) is, false);
+                Image image = Image.decode(is, false);
 //                Image1 image1 = Image1.decode((FileInputStream) is, false);
                 mDecodingIndex.lazySet(GalleryPageView.INVALID_INDEX);
                 if (image != null) {

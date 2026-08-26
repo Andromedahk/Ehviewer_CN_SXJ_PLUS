@@ -36,6 +36,7 @@ import com.hippo.ehviewer.client.EhUtils;
 import com.hippo.ehviewer.client.data.FavListUrlBuilder;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.ui.CommonOperations;
+import com.hippo.ehviewer.smb.SmbStorage;
 import com.hippo.ehviewer.ui.scene.gallery.list.GalleryListScene;
 import com.hippo.lib.glgallery.GalleryView;
 import com.hippo.unifile.UniFile;
@@ -727,6 +728,10 @@ public class Settings {
     public static final String KEY_DOWNLOAD_SAVE_PATH = "image_path";
     public static final String KEY_DOWNLOAD_SAVE_QUERY = "image_query";
     public static final String KEY_DOWNLOAD_SAVE_FRAGMENT = "image_fragment";
+    public static final String SOURCE_STORAGE_LOCAL = "local";
+    public static final String SOURCE_STORAGE_SMB = "smb";
+    private static final String KEY_SOURCE_STORAGE_TYPE = "source_storage_type";
+    private static final String KEY_SOURCE_STORAGE_PROFILE = "source_storage_profile";
 
     @Nullable
     public static UniFile getDownloadLocation() {
@@ -759,6 +764,45 @@ public class Settings {
         } else {
             CommonOperations.ensureNoMediaFile(location);
         }
+    }
+
+    /** Storage selected for source images of newly added downloads. */
+    @NonNull
+    public static String getSourceStorageType() {
+        String type = getString(KEY_SOURCE_STORAGE_TYPE, SOURCE_STORAGE_LOCAL);
+        return SOURCE_STORAGE_SMB.equals(type) ? SOURCE_STORAGE_SMB : SOURCE_STORAGE_LOCAL;
+    }
+
+    public static void putSourceStorageType(@NonNull String type) {
+        putString(KEY_SOURCE_STORAGE_TYPE,
+                SOURCE_STORAGE_SMB.equals(type) ? SOURCE_STORAGE_SMB : SOURCE_STORAGE_LOCAL);
+    }
+
+    @Nullable
+    public static String getSourceStorageProfileId() {
+        return getString(KEY_SOURCE_STORAGE_PROFILE, null);
+    }
+
+    public static void putSourceStorageProfileId(@Nullable String profileId) {
+        putString(KEY_SOURCE_STORAGE_PROFILE, profileId);
+    }
+
+    /** Resolve a per-gallery source-image root. Legacy rows default to local storage. */
+    @Nullable
+    public static UniFile getSourceLocation(@Nullable String storageType,
+                                            @Nullable String storageProfileId) {
+        if (SOURCE_STORAGE_SMB.equals(storageType)) {
+            if (storageProfileId == null || !SmbStorage.isInitialized()) {
+                return null;
+            }
+            return UniFile.fromUri(sContext, SmbStorage.createRootUri(storageProfileId));
+        }
+        return getDownloadLocation();
+    }
+
+    @Nullable
+    public static UniFile getCurrentSourceLocation() {
+        return getSourceLocation(getSourceStorageType(), getSourceStorageProfileId());
     }
 
     public static final String KEY_MEDIA_SCAN = "media_scan";
@@ -1162,10 +1206,16 @@ public class Settings {
     }
 
     public static final String KEY_READ_CACHE_SIZE = "read_cache_size";
-    public static final int DEFAULT_READ_CACHE_SIZE = 160;
+    public static final int DEFAULT_READ_CACHE_SIZE = 5 * 1024;
 
     public static int getReadCacheSize() {
-        return getIntFromStr(KEY_READ_CACHE_SIZE, DEFAULT_READ_CACHE_SIZE);
+        int size = getIntFromStr(KEY_READ_CACHE_SIZE, DEFAULT_READ_CACHE_SIZE);
+        // Migrate the former 40-640 MB choices to the new 5 GB default.
+        if (size < DEFAULT_READ_CACHE_SIZE) {
+            putIntToStr(KEY_READ_CACHE_SIZE, DEFAULT_READ_CACHE_SIZE);
+            return DEFAULT_READ_CACHE_SIZE;
+        }
+        return size;
     }
 
     public static final String KEY_BUILT_IN_HOSTS = "built_in_hosts";

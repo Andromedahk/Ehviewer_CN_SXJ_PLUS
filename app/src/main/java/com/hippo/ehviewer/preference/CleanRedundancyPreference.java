@@ -21,9 +21,11 @@ import android.util.AttributeSet;
 import android.widget.Toast;
 import androidx.annotation.NonNull;
 import com.hippo.ehviewer.EhApplication;
+import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.download.DownloadManager;
+import com.hippo.ehviewer.spider.GalleryStorageManifest;
 import com.hippo.unifile.UniFile;
 import com.hippo.lib.yorozuya.NumberUtils;
 
@@ -75,7 +77,17 @@ public class CleanRedundancyPreference extends TaskPreference {
             if (mManager.containDownloadInfo(gid)) {
                 return false;
             }
+            GalleryStorageManifest.Binding binding = GalleryStorageManifest.read(file);
+            if (binding != null && Settings.SOURCE_STORAGE_SMB.equals(binding.storageType)) {
+                UniFile sourceRoot = Settings.getSourceLocation(
+                        binding.storageType, binding.profileId);
+                if (sourceRoot == null) return false;
+                UniFile sourceDir = sourceRoot.subFile(file.getName());
+                // Keep the local manifest when NAS cleanup fails so the user can retry.
+                if (sourceDir == null || !sourceDir.delete()) return false;
+            }
             file.delete();
+            EhDB.removeDownloadDirname(gid);
             return true;
         }
 

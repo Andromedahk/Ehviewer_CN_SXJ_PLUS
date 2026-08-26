@@ -15,6 +15,27 @@
   -->
 
 <resources>
+    <string name="settings_download_source_storage">新下载原图存储位置</string>
+    <string name="settings_download_source_local">本地存储</string>
+    <string name="settings_download_source_smb">SMB NAS</string>
+    <string name="settings_download_source_local_summary">新下载的原图、下载信息和缩略图均保存在本地</string>
+    <string name="settings_download_source_smb_summary">新下载原图：%1$s\n下载信息和缩略图仍在本地；已有下载不变</string>
+    <string name="settings_download_source_smb_missing">SMB 配置不可用，请重新配置</string>
+    <string name="settings_smb_configure">配置 SMB NAS</string>
+    <string name="settings_smb_host">主机名或 IP 地址</string>
+    <string name="settings_smb_port">端口（默认 445）</string>
+    <string name="settings_smb_share">共享名称</string>
+    <string name="settings_smb_base_path">共享内目录（可选）</string>
+    <string name="settings_smb_username">用户名</string>
+    <string name="settings_smb_password">密码</string>
+    <string name="settings_smb_domain">域（可选）</string>
+    <string name="settings_smb_timeout">超时秒数（5–300）</string>
+    <string name="settings_smb_encryption">要求使用 SMB3 传输加密</string>
+    <string name="settings_smb_test_save">测试并保存</string>
+    <string name="settings_smb_testing">正在测试 NAS 读写权限…</string>
+    <string name="settings_smb_required">主机和共享名称不能为空</string>
+    <string name="settings_smb_test_success">NAS 连接和读写测试成功</string>
+    <string name="settings_smb_test_failed">NAS 连接失败：%1$s</string>
 
     <string name="app_name">EhViewer</string>
 

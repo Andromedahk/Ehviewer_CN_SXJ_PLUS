@@ -101,6 +101,9 @@ dependencies {
 //    测试工具
 //    debugCompileOnly 'com.gu.android:toolargetool:0.3.0'
 
+    // SMB2/SMB3 client used by the optional NAS source-image storage backend.
+    implementation 'com.hierynomus:smbj:0.13.0'
+
     implementation 'com.google.android.material:material:1.13.0'
 
     // app使用情况数据收集

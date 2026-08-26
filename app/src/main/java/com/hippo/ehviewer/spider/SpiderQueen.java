@@ -68,7 +68,6 @@ import com.hippo.lib.yorozuya.thread.PriorityThread;
 import com.hippo.lib.yorozuya.thread.PriorityThreadFactory;
 
 import java.io.BufferedInputStream;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -129,7 +128,7 @@ public final class SpiderQueen implements Runnable {
     private final Object mQueenLock = new Object();
     private final Thread[] mDecodeThreadArray = new Thread[DECODE_THREAD_NUM];
     private final int[] mDecodeIndexArray = new int[DECODE_THREAD_NUM];
-    private final Queue<Integer> mDecodeRequestQueue = new LinkedList<>();
+    private final LinkedList<Integer> mDecodeRequestQueue = new LinkedList<>();
     private final Object mWorkerLock = new Object();
     private final Object mPTokenLock = new Object();
     private final AtomicReference<SpiderInfo> mSpiderInfo = new AtomicReference<>();
@@ -160,6 +159,7 @@ public final class SpiderQueen implements Runnable {
     private ThreadPoolExecutor mWorkerPoolExecutor;
     private int mWorkerCount;
     private volatile int[] mPageStateArray;
+    private volatile int mCurrentReadPage = GalleryPageView.INVALID_INDEX;
     // For download, when it go to mPageStateArray.size(), done
     private volatile int mDownloadPage = -1;
     private final AtomicReference<String> showKey = new AtomicReference<>();
@@ -365,14 +365,24 @@ public final class SpiderQueen implements Runnable {
     }
 
     private void notifyFinish() {
+        notifyFinish(true);
+    }
+
+    private void notifyFinish(boolean storageCommitSucceeded) {
         int size = -1;
         int[] temp = mPageStateArray;
         if (temp != null) {
             size = temp.length;
         }
+        int finished = mFinishedPages.get();
+        if (!storageCommitSucceeded && finished > 0) {
+            // Surface a final SMB transfer failure as an incomplete download. The staged pages
+            // remain intact and a retry will transfer them without downloading them again.
+            finished--;
+        }
         synchronized (mSpiderListeners) {
             for (OnSpiderListener listener : mSpiderListeners) {
-                listener.onFinish(mFinishedPages.get(), mDownloadedPages.get(), size);
+                listener.onFinish(finished, mDownloadedPages.get(), size);
             }
         }
     }
@@ -514,6 +524,21 @@ public final class SpiderQueen implements Runnable {
         return request(index, true, false, true);
     }
 
+    public void onCurrentPageChanged(int index) {
+        mCurrentReadPage = index;
+        synchronized (mDecodeRequestQueue) {
+            if (mDecodeRequestQueue.remove(Integer.valueOf(index))) {
+                mDecodeRequestQueue.addFirst(index);
+                mDecodeRequestQueue.notifyAll();
+            }
+        }
+        mSpiderDen.onReadPageRequested(index);
+    }
+
+    public void onReaderStopped() {
+        mSpiderDen.cancelReadAhead();
+    }
+
     private int getPageState(int index) {
         synchronized (mPageStateLock) {
             if (mPageStateArray != null && index >= 0 && index < mPageStateArray.length) {
@@ -546,11 +571,13 @@ public final class SpiderQueen implements Runnable {
             return;
         }
 
+        mSpiderDen.cancelReadAhead(index);
+
         synchronized (mRequestPageQueue) {
             mRequestPageQueue.remove(index);
         }
         synchronized (mDecodeRequestQueue) {
-            mDecodeRequestQueue.remove(index);
+            mDecodeRequestQueue.remove(Integer.valueOf(index));
         }
     }
 
@@ -623,8 +650,12 @@ public final class SpiderQueen implements Runnable {
             case STATE_FINISHED:
                 synchronized (mDecodeRequestQueue) {
                     if (!contain(mDecodeIndexArray, index) && !mDecodeRequestQueue.contains(index)) {
-                        mDecodeRequestQueue.add(index);
-                        mDecodeRequestQueue.notify();
+                        if (index == mCurrentReadPage) {
+                            mDecodeRequestQueue.addFirst(index);
+                        } else {
+                            mDecodeRequestQueue.addLast(index);
+                        }
+                        mDecodeRequestQueue.notifyAll();
                     }
                 }
                 result = null;
@@ -791,7 +822,7 @@ public final class SpiderQueen implements Runnable {
         }
 
         SpiderInfo fromDownload = null;
-        UniFile downloadDir = mSpiderDen.getDownloadDir();
+        UniFile downloadDir = mSpiderDen.getMetadataDir();
         if (downloadDir != null) {
             UniFile file = downloadDir.findFile(SPIDER_INFO_FILENAME);
             SpiderInfo read = SpiderInfo.read(file);
@@ -923,7 +954,7 @@ public final class SpiderQueen implements Runnable {
 
     private synchronized void writeSpiderInfoToLocal(@NonNull SpiderInfo spiderInfo) {
         // Sync reading progress into an existing download folder; does not create one.
-        UniFile downloadDir = mSpiderDen.getDownloadDir();
+        UniFile downloadDir = mSpiderDen.getMetadataDir();
         if (downloadDir != null) {
             UniFile file = downloadDir.createFile(SPIDER_INFO_FILENAME);
             try {
@@ -978,6 +1009,11 @@ public final class SpiderQueen implements Runnable {
         // Check interrupted
         if (Thread.currentThread().isInterrupted()) {
             return;
+        }
+
+        // One SMB directory listing replaces per-page extension/existence probes.
+        if (!mSpiderDen.isDownloadMode()) {
+            mSpiderDen.prepareReadSourceIndex();
         }
 
         // Setup page state
@@ -1056,6 +1092,8 @@ public final class SpiderQueen implements Runnable {
         }
 
         runInternal();
+
+        mSpiderDen.close();
 
         // Set mQueenThread null
         mQueenThread = null;
@@ -1593,9 +1631,6 @@ public final class SpiderQueen implements Runnable {
         // false for stop
         private boolean runInternal() {
             SpiderInfo spiderInfo = mSpiderInfo.get();
-            UniFile downloadDir = mSpiderDen.getDownloadDir();
-            SpiderInfo oldInfo;
-
             if (spiderInfo == null) {
                 return false;
             }
@@ -1767,7 +1802,13 @@ public final class SpiderQueen implements Runnable {
             }
 
             if (finish) {
-                notifyFinish();
+                boolean storageCommitSucceeded = true;
+                int[] pageStates = mPageStateArray;
+                if (mSpiderDen.isDownloadMode() && pageStates != null && pageStates.length > 0
+                        && mFinishedPages.get() == pageStates.length) {
+                    storageCommitSucceeded = mSpiderDen.commitStagedDownloadsToSource();
+                }
+                notifyFinish(storageCommitSucceeded);
             }
             cancelTimeCount();
             if (DEBUG_LOG) {
@@ -1831,6 +1872,11 @@ public final class SpiderQueen implements Runnable {
                     continue;
                 }
 
+                boolean cachedForReading = mSpiderDen.cachePageForReading(index);
+                if (cachedForReading) {
+                    mSpiderDen.startReadAhead(index, mPageStateArray.length);
+                }
+
                 InputStreamPipe pipe = mSpiderDen.openInputStreamPipe(index);
                 if (pipe == null) {
                     resetDecodeIndex();
@@ -1852,13 +1898,11 @@ public final class SpiderQueen implements Runnable {
                     // Can't open pipe
                     error = GetText.getString(R.string.error_reading_failed);
                     is = null;
-                    pipe.close();
-                    pipe.release();
                 }
 
                 if (is != null) {
                     try {
-                        image = Image.decode((FileInputStream) is, false);
+                        image = Image.decode(is, false);
                     } catch (OutOfMemoryError e){
                         Analytics.recordException(e);
                     } finally {
@@ -1873,6 +1917,8 @@ public final class SpiderQueen implements Runnable {
                         error = GetText.getString(R.string.error_decoding_failed);
                     }
                 }
+                pipe.close();
+                pipe.release();
 
                 // Notify
                 if (image != null) {

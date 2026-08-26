@@ -16,8 +16,8 @@
 
 package com.hippo.ehviewer.ui.scene.download;
 
-import static com.hippo.ehviewer.spider.SpiderDen.getExistingGalleryDownloadDir;
-import static com.hippo.ehviewer.spider.SpiderDen.getGalleryDownloadDir;
+import static com.hippo.ehviewer.spider.SpiderDen.getExistingGalleryMetadataDir;
+import static com.hippo.ehviewer.spider.SpiderDen.getExistingGallerySourceDir;
 import static com.hippo.ehviewer.spider.SpiderInfo.getSpiderInfo;
 import static com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter.DRAG_ENABLE;
 import static com.hippo.util.FileUtils.getFileName;
@@ -1365,30 +1365,28 @@ public class DownloadsScene extends ToolbarScene
     }
 
 
-    private static void deleteFileAsync(UniFile... files) {
-        new AsyncTask<UniFile, Void, Void>() {
-            @Override
-            protected Void doInBackground(UniFile... params) {
-                for (UniFile file : params) {
-                    if (file != null) {
-                        file.delete();
-                    }
-                }
-                return null;
-            }
-        }.executeOnExecutor(IoThreadPoolExecutor.Companion.getInstance(), files);
-    }
-
     private static void deleteGalleryFilesAsync(List<? extends GalleryInfo> galleryInfoList) {
         new AsyncTask<List<? extends GalleryInfo>, Void, Void>() {
             @Override
             protected Void doInBackground(List<? extends GalleryInfo>... params) {
                 for (GalleryInfo info : params[0]) {
-                    UniFile file = getGalleryDownloadDir(info);
-                    EhDB.removeDownloadDirname(info.gid);
-                    if (file != null) {
-                        file.delete();
+                    // Resolve both paths before dropping the per-gallery backend binding.
+                    UniFile metadataDir = getExistingGalleryMetadataDir(info);
+                    UniFile sourceDir = getExistingGallerySourceDir(info);
+                    if (sourceDir == null && Settings.SOURCE_STORAGE_SMB.equals(
+                            EhDB.getDownloadStorageType(info.gid))) {
+                        continue;
                     }
+                    if (sourceDir != null && (metadataDir == null ||
+                            !sourceDir.getUri().equals(metadataDir.getUri()))) {
+                        // Preserve the local manifest and DB binding when NAS cleanup fails.
+                        // "Clean redundancy" can then retry after the NAS is reachable again.
+                        if (!sourceDir.delete()) continue;
+                    }
+                    if (metadataDir != null) {
+                        metadataDir.delete();
+                    }
+                    EhDB.removeDownloadDirname(info.gid);
                 }
                 return null;
             }
@@ -1870,13 +1868,7 @@ public class DownloadsScene extends ToolbarScene
             boolean checked = mBuilder.isChecked();
             Settings.putRemoveImageFiles(checked);
             if (checked) {
-                UniFile file = getExistingGalleryDownloadDir(mGalleryInfo);
-                EhDB.removeDownloadDirname(mGalleryInfo.gid);
-                if (file != null) {
-                    deleteFileAsync(file);
-                } else {
-                    deleteGalleryFilesAsync(Collections.singletonList(mGalleryInfo));
-                }
+                deleteGalleryFilesAsync(Collections.singletonList(mGalleryInfo));
             }
         }
     }

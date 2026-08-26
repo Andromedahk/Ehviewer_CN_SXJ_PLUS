@@ -174,6 +174,17 @@ public class EhDB {
                     Log.w("EhDB", "Failed to add ARCHIVE_URI column, might already exist", e);
                     Analytics.recordException(e);
                 }
+            case 7: // 7 to 8, bind each gallery to its source-image storage
+                try {
+                    db.execSQL("ALTER TABLE \"DOWNLOAD_DIRNAME\" ADD COLUMN \"STORAGE_TYPE\" TEXT DEFAULT 'local'");
+                } catch (Exception e) {
+                    Log.w("EhDB", "Failed to add STORAGE_TYPE column, might already exist", e);
+                }
+                try {
+                    db.execSQL("ALTER TABLE \"DOWNLOAD_DIRNAME\" ADD COLUMN \"STORAGE_PROFILE_ID\" TEXT");
+                } catch (Exception e) {
+                    Log.w("EhDB", "Failed to add STORAGE_PROFILE_ID column, might already exist", e);
+                }
         }
     }
 
@@ -473,6 +484,11 @@ public class EhDB {
         sDaoSession.getDownloadsDao().deleteByKey(gid);
     }
 
+    /** Returns whether the gallery has an entry in the download list. */
+    public static synchronized boolean hasDownloadInfo(long gid) {
+        return sDaoSession.getDownloadsDao().load(gid) != null;
+    }
+
     @Nullable
     public static synchronized String getDownloadDirname(long gid) {
         DownloadDirnameDao dao = sDaoSession.getDownloadDirnameDao();
@@ -482,6 +498,40 @@ public class EhDB {
         } else {
             return null;
         }
+    }
+
+    public static synchronized boolean hasDownloadStorageBinding(long gid) {
+        return sDaoSession.getDownloadDirnameDao().load(gid) != null;
+    }
+
+    @NonNull
+    public static synchronized String getDownloadStorageType(long gid) {
+        DownloadDirname raw = sDaoSession.getDownloadDirnameDao().load(gid);
+        if (raw == null || raw.getStorageType() == null) {
+            return Settings.SOURCE_STORAGE_LOCAL;
+        }
+        return raw.getStorageType();
+    }
+
+    @Nullable
+    public static synchronized String getDownloadStorageProfileId(long gid) {
+        DownloadDirname raw = sDaoSession.getDownloadDirnameDao().load(gid);
+        return raw != null ? raw.getStorageProfileId() : null;
+    }
+
+    /** Bind a gallery to a source-image backend. Existing dirname data is preserved. */
+    public static synchronized void putDownloadStorage(long gid, @NonNull String storageType,
+                                                       @Nullable String storageProfileId) {
+        DownloadDirnameDao dao = sDaoSession.getDownloadDirnameDao();
+        DownloadDirname raw = dao.load(gid);
+        if (raw == null) {
+            raw = new DownloadDirname();
+            raw.setGid(gid);
+        }
+        raw.setStorageType(storageType);
+        raw.setStorageProfileId(Settings.SOURCE_STORAGE_SMB.equals(storageType) ?
+                storageProfileId : null);
+        dao.insertOrReplace(raw);
     }
 
     /**
@@ -497,6 +547,7 @@ public class EhDB {
             raw = new DownloadDirname();
             raw.setGid(gid);
             raw.setDirname(dirname);
+            raw.setStorageType(Settings.SOURCE_STORAGE_LOCAL);
             dao.insert(raw);
         }
     }
@@ -508,15 +559,26 @@ public class EhDB {
 
     public static synchronized void updateDownloadDirname(long removeGid, long newGid, String dirname) {
         DownloadDirnameDao dao = sDaoSession.getDownloadDirnameDao();
+        DownloadDirname oldRaw = dao.load(removeGid);
         dao.deleteByKey(removeGid);
         DownloadDirname raw = dao.load(newGid);
         if (raw != null) { // Update
             raw.setDirname(dirname);
+            if (oldRaw != null) {
+                raw.setStorageType(oldRaw.getStorageType());
+                raw.setStorageProfileId(oldRaw.getStorageProfileId());
+            }
             dao.update(raw);
         } else { // Insert
             raw = new DownloadDirname();
             raw.setGid(newGid);
             raw.setDirname(dirname);
+            if (oldRaw != null) {
+                raw.setStorageType(oldRaw.getStorageType());
+                raw.setStorageProfileId(oldRaw.getStorageProfileId());
+            } else {
+                raw.setStorageType(Settings.SOURCE_STORAGE_LOCAL);
+            }
             dao.insert(raw);
         }
     }
@@ -1001,6 +1063,10 @@ public class EhDB {
             List<DownloadDirname> downloadDirnameList = session.getDownloadDirnameDao().queryBuilder().list();
             for (DownloadDirname dirname : downloadDirnameList) {
                 putDownloadDirname(dirname.getGid(), dirname.getDirname());
+                putDownloadStorage(dirname.getGid(),
+                        dirname.getStorageType() != null ? dirname.getStorageType() :
+                                Settings.SOURCE_STORAGE_LOCAL,
+                        dirname.getStorageProfileId());
             }
             sendImportProgress(handler, 90);
 

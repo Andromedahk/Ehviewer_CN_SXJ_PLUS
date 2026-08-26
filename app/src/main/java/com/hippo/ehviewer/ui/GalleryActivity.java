@@ -779,6 +779,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     @Override
     public void onUpdateCurrentIndex(int index) {
         if (null != mGalleryProvider) {
+            mGalleryProvider.onCurrentPageChanged(index);
             mGalleryProvider.putStartPage(index);
         }
 

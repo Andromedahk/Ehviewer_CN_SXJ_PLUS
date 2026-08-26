@@ -280,7 +280,7 @@ public class WiFiClientActivity extends AppCompatActivity {
             dirFilesCompleted = 0;
         }
         List<String> needed = WiFiDownloadMigrationHelper.filterFilesNeeded(
-                galleryDir, manifest.files);
+                manifest.gid, galleryDir, manifest.files);
         if (connectThread != null) {
             connectThread.sendDirAck(manifest.gid, manifest.dirname, needed);
         }
@@ -313,20 +313,20 @@ public class WiFiClientActivity extends AppCompatActivity {
             if (chunk.chunkIndex == 0) {
                 offset = 0;
                 fileWriteState.clear(fileKey);
-                UniFile existing = WiFiDownloadMigrationHelper.resolveFileInGallery(
-                        galleryDir, chunk.name);
+                UniFile existing = WiFiDownloadMigrationHelper.resolveGalleryFile(
+                        chunk.gid, galleryDir, chunk.name);
                 if (existing != null && existing.isFile()) {
                     existing.delete();
                 }
             }
             if (chunk.data.length > 0) {
                 WiFiDownloadMigrationHelper.writeChunk(
-                        galleryDir, chunk.name, chunk.data, offset);
+                        chunk.gid, galleryDir, chunk.name, chunk.data, offset);
                 fileWriteState.addWritten(fileKey, chunk.data.length);
             }
             if (chunk.lastChunk) {
-                UniFile file = WiFiDownloadMigrationHelper.resolveFileInGallery(
-                        galleryDir, chunk.name);
+                UniFile file = WiFiDownloadMigrationHelper.resolveGalleryFile(
+                        chunk.gid, galleryDir, chunk.name);
                 if (file != null && file.isFile()) {
                     if (!WiFiDownloadMigrationHelper.verifyFileMd5(file, chunk.fileMd5)) {
                         file.delete();

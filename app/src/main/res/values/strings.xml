@@ -15,6 +15,27 @@
   -->
 
 <resources>
+    <string name="settings_download_source_storage">Original image storage for new downloads</string>
+    <string name="settings_download_source_local">Local storage</string>
+    <string name="settings_download_source_smb">SMB NAS</string>
+    <string name="settings_download_source_local_summary">New original images, download metadata, and thumbnails are stored locally</string>
+    <string name="settings_download_source_smb_summary">New original images: %1$s\nMetadata and thumbnails remain local; existing downloads are unchanged</string>
+    <string name="settings_download_source_smb_missing">The SMB profile is unavailable; configure it again</string>
+    <string name="settings_smb_configure">Configure SMB NAS</string>
+    <string name="settings_smb_host">Host or IP address</string>
+    <string name="settings_smb_port">Port (default 445)</string>
+    <string name="settings_smb_share">Share name</string>
+    <string name="settings_smb_base_path">Folder inside share (optional)</string>
+    <string name="settings_smb_username">Username</string>
+    <string name="settings_smb_password">Password</string>
+    <string name="settings_smb_domain">Domain (optional)</string>
+    <string name="settings_smb_timeout">Timeout in seconds (5–300)</string>
+    <string name="settings_smb_encryption">Require SMB3 transport encryption</string>
+    <string name="settings_smb_test_save">Test and save</string>
+    <string name="settings_smb_testing">Testing NAS read/write access…</string>
+    <string name="settings_smb_required">Host and share name are required</string>
+    <string name="settings_smb_test_success">NAS connection verified</string>
+    <string name="settings_smb_test_failed">NAS connection failed: %1$s</string>
     <!--  black list  -->
     <string name="blacklist_id">用户ID</string>
     <string name="blacklist">黑名单</string>

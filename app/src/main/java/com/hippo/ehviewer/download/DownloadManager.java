@@ -389,6 +389,11 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             info.state = DownloadInfo.STATE_WAIT;
             info.time = System.currentTimeMillis();
 
+            // Pin this gallery to the source-image backend selected at the time it is added.
+            // Later preference changes must not silently move an in-progress download.
+            EhDB.putDownloadStorage(galleryInfo.gid, Settings.getSourceStorageType(),
+                    Settings.getSourceStorageProfileId());
+
             // Add to label download list
             LinkedList<DownloadInfo> list = getInfoListForLabel(info.label);
             if (list == null) {
@@ -405,6 +410,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             mWaitList.add(info);
 
             // Save to
+            bindNewDownloadStorage(info.gid);
             EhDB.putDownloadInfo(info);
 
             // Notify
@@ -553,6 +559,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             mAllInfoMap.put(info.gid, info);
 
             // Save to
+            bindNewDownloadStorage(info.gid);
             EhDB.putDownloadInfo(info);
         }
 
@@ -608,6 +615,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         mAllInfoMap.put(galleryInfo.gid, info);
 
         // Save to
+        bindNewDownloadStorage(info.gid);
         EhDB.putDownloadInfo(info);
 
         // Notify
@@ -643,8 +651,16 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         list.addFirst(info);
 
         // Save to
+        bindNewDownloadStorage(info.gid);
         EhDB.putDownloadInfo(info);
         mAllInfoMap.put(galleryInfo.gid, info);
+    }
+
+    private static void bindNewDownloadStorage(long gid) {
+        if (!EhDB.hasDownloadStorageBinding(gid)) {
+            EhDB.putDownloadStorage(gid, Settings.getSourceStorageType(),
+                    Settings.getSourceStorageProfileId());
+        }
     }
 
 
@@ -789,7 +805,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
                     galleryInfo.uploader = downloadInfo.uploader;
                     galleryInfo.rating = downloadInfo.rating;
 
-                    UniFile downloadDir = SpiderDen.getGalleryDownloadDir(galleryInfo);
+                    UniFile downloadDir = SpiderDen.getGalleryMetadataDir(galleryInfo);
                     if (downloadDir == null) {
                         continue;
                     }

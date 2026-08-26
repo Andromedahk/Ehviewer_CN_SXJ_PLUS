@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat;
 
 import com.hippo.ehviewer.AppConfig;
 import com.hippo.ehviewer.EhApplication;
+import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.data.GalleryInfo;
@@ -281,10 +282,14 @@ public class ArchiverDownloadCompleter {
         }
         Collections.sort(tempPictures, (file1, file2) -> file1.getName().compareTo(file2.getName()));
 
+        if (!EhDB.hasDownloadStorageBinding(galleryInfo.gid)) {
+            EhDB.putDownloadStorage(galleryInfo.gid, Settings.getSourceStorageType(),
+                    Settings.getSourceStorageProfileId());
+        }
         SpiderDen spiderDen = new SpiderDen(galleryInfo);
         spiderDen.setMode(SpiderQueen.MODE_DOWNLOAD);
         spiderDen.prepareDownloadStorage();
-        UniFile downloadDir = spiderDen.getDownloadDir();
+        UniFile downloadDir = spiderDen.getDownloadWorkingDir();
         if (downloadDir == null) {
             postImportFailed(downloadId);
             return;
@@ -327,8 +332,13 @@ public class ArchiverDownloadCompleter {
             postImportFailed(downloadId);
             return;
         }
-        if (copiedCount == 0) {
-            Log.e(TAG, "No images were copied from: " + tempFilePath);
+        if (copiedCount != tempPictures.size()) {
+            Log.e(TAG, "Not all images were staged from: " + tempFilePath);
+            postImportFailed(downloadId);
+            return;
+        }
+        if (!spiderDen.commitStagedDownloadsToSource()) {
+            Log.e(TAG, "Failed to transfer staged images to source storage");
             postImportFailed(downloadId);
             return;
         }

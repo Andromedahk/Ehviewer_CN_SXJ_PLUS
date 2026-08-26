@@ -33,7 +33,7 @@ final class Util {
     static final Charset US_ASCII = StandardCharsets.US_ASCII;
     static final Charset UTF_8 = StandardCharsets.UTF_8;
     private static final int EOF = -1;
-    private static final int DEFAULT_BUFFER_SIZE = 1024 * 4;
+    private static final int DEFAULT_BUFFER_SIZE = 1024 * 64;
 
     private Util() {
     }

@@ -24,6 +24,8 @@ public class DownloadDirnameDao extends AbstractDao<DownloadDirname, Long> {
     public static class Properties {
         public final static Property Gid = new Property(0, long.class, "gid", true, "GID");
         public final static Property Dirname = new Property(1, String.class, "dirname", false, "DIRNAME");
+        public final static Property StorageType = new Property(2, String.class, "storageType", false, "STORAGE_TYPE");
+        public final static Property StorageProfileId = new Property(3, String.class, "storageProfileId", false, "STORAGE_PROFILE_ID");
     };
 
 
@@ -40,7 +42,9 @@ public class DownloadDirnameDao extends AbstractDao<DownloadDirname, Long> {
         String constraint = ifNotExists? "IF NOT EXISTS ": "";
         db.execSQL("CREATE TABLE " + constraint + "\"DOWNLOAD_DIRNAME\" (" + //
                 "\"GID\" INTEGER PRIMARY KEY NOT NULL ," + // 0: gid
-                "\"DIRNAME\" TEXT);"); // 1: dirname
+                "\"DIRNAME\" TEXT," + // 1: dirname
+                "\"STORAGE_TYPE\" TEXT," + // 2: storageType
+                "\"STORAGE_PROFILE_ID\" TEXT);"); // 3: storageProfileId
     }
 
     /** Drops the underlying database table. */
@@ -58,6 +62,16 @@ public class DownloadDirnameDao extends AbstractDao<DownloadDirname, Long> {
         if (dirname != null) {
             stmt.bindString(2, dirname);
         }
+
+        String storageType = entity.getStorageType();
+        if (storageType != null) {
+            stmt.bindString(3, storageType);
+        }
+
+        String storageProfileId = entity.getStorageProfileId();
+        if (storageProfileId != null) {
+            stmt.bindString(4, storageProfileId);
+        }
     }
 
     @Override
@@ -68,6 +82,16 @@ public class DownloadDirnameDao extends AbstractDao<DownloadDirname, Long> {
         String dirname = entity.getDirname();
         if (dirname != null) {
             stmt.bindString(2, dirname);
+        }
+
+        String storageType = entity.getStorageType();
+        if (storageType != null) {
+            stmt.bindString(3, storageType);
+        }
+
+        String storageProfileId = entity.getStorageProfileId();
+        if (storageProfileId != null) {
+            stmt.bindString(4, storageProfileId);
         }
     }
 
@@ -80,7 +104,9 @@ public class DownloadDirnameDao extends AbstractDao<DownloadDirname, Long> {
     public DownloadDirname readEntity(Cursor cursor, int offset) {
         DownloadDirname entity = new DownloadDirname( //
             cursor.getLong(offset + 0), // gid
-            cursor.isNull(offset + 1) ? null : cursor.getString(offset + 1) // dirname
+            cursor.isNull(offset + 1) ? null : cursor.getString(offset + 1), // dirname
+            cursor.isNull(offset + 2) ? null : cursor.getString(offset + 2), // storageType
+            cursor.isNull(offset + 3) ? null : cursor.getString(offset + 3) // storageProfileId
         );
         return entity;
     }
@@ -89,6 +115,8 @@ public class DownloadDirnameDao extends AbstractDao<DownloadDirname, Long> {
     public void readEntity(Cursor cursor, DownloadDirname entity, int offset) {
         entity.setGid(cursor.getLong(offset + 0));
         entity.setDirname(cursor.isNull(offset + 1) ? null : cursor.getString(offset + 1));
+        entity.setStorageType(cursor.isNull(offset + 2) ? null : cursor.getString(offset + 2));
+        entity.setStorageProfileId(cursor.isNull(offset + 3) ? null : cursor.getString(offset + 3));
      }
     
     @Override

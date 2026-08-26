@@ -529,7 +529,7 @@ public class DownloadListInfosExecutor {
      */
     private long calculateDownloadDirSize(DownloadInfo info) {
         try {
-            UniFile downloadDir = SpiderDen.getGalleryDownloadDir(info);
+            UniFile downloadDir = SpiderDen.getGallerySourceDir(info);
             if (downloadDir == null || !downloadDir.isDirectory()) {
                 return -1;
             }
