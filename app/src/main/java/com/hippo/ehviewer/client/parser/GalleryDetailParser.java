@@ -33,6 +33,7 @@ import com.hippo.ehviewer.client.data.NormalPreviewSet;
 import com.hippo.ehviewer.client.data.PreviewSet;
 import com.hippo.ehviewer.client.exception.EhException;
 import com.hippo.ehviewer.client.exception.GalleryUnavailableException;
+import com.hippo.ehviewer.client.exception.GalleryStatusException;
 import com.hippo.ehviewer.client.exception.OffensiveException;
 import com.hippo.ehviewer.client.exception.ParseException;
 import com.hippo.ehviewer.client.exception.PiningException;
@@ -124,7 +125,7 @@ public class GalleryDetailParser {
         // Error info
         Matcher m = PATTERN_ERROR.matcher(body);
         if (m.find()) {
-            throw new EhException(m.group(1));
+            throw new GalleryStatusException(m.group(1));
         }
 
 

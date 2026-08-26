@@ -17,16 +17,8 @@ class GalleryDetailTagsSyncTask(val detail: GalleryDetail) : Thread() {
 
     override fun run() {
         super.run()
-        val galleryTags = this.tags
         try {
-            if (EhDB.inGalleryTags(detail.gid)) {
-                EhDB.updateGalleryTags(galleryTags)
-            } else {
-                EhDB.insertGalleryTags(galleryTags)
-            }
-            if (EhDB.hasDownloadInfo(detail.gid)) {
-                LocalGalleryTagStore.scheduleWrite(detail)
-            }
+            saveNow(detail)
         } catch (e: Exception) {
             Log.e(TAG, e.toString())
         }
@@ -74,5 +66,19 @@ class GalleryDetailTagsSyncTask(val detail: GalleryDetail) : Thread() {
             }
         }
         return builder.toString()
+    }
+
+    companion object {
+        /** Synchronous form used by the persistent batch updater's worker thread. */
+        @JvmStatic
+        fun saveNow(detail: GalleryDetail): Boolean {
+            val galleryTags = GalleryDetailTagsSyncTask(detail).tags
+            if (EhDB.inGalleryTags(detail.gid)) {
+                EhDB.updateGalleryTags(galleryTags)
+            } else {
+                EhDB.insertGalleryTags(galleryTags)
+            }
+            return !EhDB.hasDownloadInfo(detail.gid) || LocalGalleryTagStore.writeNow(detail)
+        }
     }
 }

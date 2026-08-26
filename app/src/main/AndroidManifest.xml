@@ -189,6 +189,11 @@
             android:label="@string/storage_migration_title"
             android:theme="@style/AppTheme.Settings" />
         <activity
+            android:name=".ui.LocalTagUpdateActivity"
+            android:configChanges="screenSize|uiMode"
+            android:label="@string/local_tag_update_title"
+            android:theme="@style/AppTheme.Settings" />
+        <activity
             android:name=".ui.ExcludedLanguagesActivity"
             android:configChanges="screenSize|uiMode"
             android:label="@string/excluded_languages"
@@ -259,6 +264,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:label="@string/storage_migration_title" />
+        <service
+            android:name=".tag.LocalTagUpdateService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:label="@string/local_tag_update_title" />
 
         <provider
             android:name="com.hippo.content.FileProvider"

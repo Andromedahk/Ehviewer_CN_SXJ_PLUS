@@ -99,6 +99,7 @@ import com.hippo.ehviewer.sync.DownloadListInfosExecutor;
 import com.hippo.ehviewer.sync.DownloadSpiderInfoExecutor;
 import com.hippo.ehviewer.tag.LocalGalleryTagStore;
 import com.hippo.ehviewer.ui.GalleryActivity;
+import com.hippo.ehviewer.ui.LocalTagUpdateActivity;
 import com.hippo.ehviewer.ui.MainActivity;
 import com.hippo.ehviewer.ui.annotation.ViewLifeCircle;
 import com.hippo.ehviewer.ui.scene.ToolbarScene;
@@ -807,6 +808,12 @@ public class DownloadsScene extends ToolbarScene
                 Context context = getEHContext();
                 if (context == null) return false;
                 showTagSearchDialog(context);
+                return true;
+            }
+            case R.id.update_download_tags: {
+                Context context = getEHContext();
+                if (context == null) return false;
+                startActivity(new Intent(context, LocalTagUpdateActivity.class));
                 return true;
             }
             case R.id.all:

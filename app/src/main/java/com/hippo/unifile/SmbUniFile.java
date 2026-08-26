@@ -97,6 +97,16 @@ final class SmbUniFile extends UniFile {
     }
 
     @Override
+    public UniFile createFileForOverwrite(String displayName) {
+        SmbUniFile child = (SmbUniFile) subFile(displayName);
+        if (child == null || !ensureDir()) return null;
+        // FILE_OVERWRITE_IF in openOutputStream creates or truncates in one SMB request.
+        child.fileReady = true;
+        child.knownLength = -1L;
+        return child;
+    }
+
+    @Override
     public UniFile createDirectory(String displayName) {
         SmbUniFile child = (SmbUniFile) subFile(displayName);
         return child != null && child.ensureDir() ? child : null;
@@ -249,7 +259,9 @@ final class SmbUniFile extends UniFile {
             boolean result = withShare(share -> {
                 String path = remotePath();
                 if (path.isEmpty()) return false;
-                if (share.folderExists(path)) share.rmdir(path, true);
+                if (directoryReady) share.rmdir(path, true);
+                else if (fileReady) share.rm(path);
+                else if (share.folderExists(path)) share.rmdir(path, true);
                 else if (share.fileExists(path)) share.rm(path);
                 else return true;
                 return true;
@@ -364,7 +376,7 @@ final class SmbUniFile extends UniFile {
                     SMB2ShareAccess.ALL,
                     append ? SMB2CreateDisposition.FILE_OPEN_IF : SMB2CreateDisposition.FILE_OVERWRITE_IF,
                     EnumSet.of(SMB2CreateOptions.FILE_NON_DIRECTORY_FILE));
-            return new OwnedOutputStream(file.getOutputStream(append), file);
+            return new OwnedOutputStream(file.getOutputStream(append), file, this, !append);
         });
     }
 
@@ -419,9 +431,23 @@ final class SmbUniFile extends UniFile {
 
     private static final class OwnedOutputStream extends FilterOutputStream {
         private final com.hierynomus.smbj.share.File file;
-        OwnedOutputStream(OutputStream out, com.hierynomus.smbj.share.File file) {
+        private final SmbUniFile owner;
+        private final boolean trackLength;
+        private long written;
+        OwnedOutputStream(OutputStream out, com.hierynomus.smbj.share.File file,
+                          SmbUniFile owner, boolean trackLength) {
             super(out);
             this.file = file;
+            this.owner = owner;
+            this.trackLength = trackLength;
+        }
+        @Override public void write(int value) throws IOException {
+            out.write(value);
+            if (trackLength) written++;
+        }
+        @Override public void write(byte[] buffer, int offset, int length) throws IOException {
+            out.write(buffer, offset, length);
+            if (trackLength) written += length;
         }
         @Override public void close() throws IOException {
             IOException failure = null;
@@ -432,6 +458,7 @@ final class SmbUniFile extends UniFile {
             try { file.close(); } catch (Exception e) {
                 if (failure == null) failure = new IOException("Unable to close SMB file", e);
             }
+            if (failure == null && trackLength) owner.knownLength = written;
             if (failure != null) throw failure;
         }
     }

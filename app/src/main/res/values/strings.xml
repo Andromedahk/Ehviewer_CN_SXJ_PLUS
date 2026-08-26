@@ -544,7 +544,7 @@
     <string name="download_search_gallery">Search gallery</string>
     <string name="download_search_tags">Search local TAGs</string>
     <string name="download_search_tags_hint">Example: artist:john  female:full color</string>
-    <string name="download_search_tags_description">Enter a full tag or prefix. Separate required tags with two spaces or a new line. All terms must match. Clear the field to reset the filter.</string>
+    <string name="download_search_tags_description">Partial text is supported and matching is case-insensitive. Separate required terms with two spaces or a new line. Search uses only the local index and never scans NAS files. Clear the field to reset.</string>
     <string name="download_search_tags_empty">No downloaded galleries match these TAGs</string>
     <string name="download_search_hint">Input search key</string>
     <string name="reset_reading_progress_message">Reset the reading progress of all downloaded galleries?</string>
@@ -1134,4 +1134,23 @@
     <string name="imported_archive_category">Local Import</string>
     <!-- TagSelectActivity -->
     <string name="tag_search_entrance">Tag Selector</string>
+    <string name="local_tag_update_title">Update downloaded-gallery TAGs</string>
+    <string name="local_tag_update_description">Fetch gallery TAGs into local .extag files and the local search index. Source-image folders and NAS files are never scanned. An inaccessible gallery receives a unique status TAG based on its server response.</string>
+    <string name="local_tag_update_all">Update all downloaded galleries</string>
+    <string name="local_tag_update_missing">Update only galleries without TAGs</string>
+    <string name="local_tag_update_resume">Resume from last position</string>
+    <string name="local_tag_update_pause">Pause</string>
+    <string name="local_tag_update_terminate">Terminate</string>
+    <string name="local_tag_update_waiting">No TAG update task</string>
+    <string name="local_tag_update_preparing">Building the local update queue…</string>
+    <string name="local_tag_update_progress">%1$d/%2$d · GID %3$d</string>
+    <string name="local_tag_update_detail">Completed %1$d/%2$d · status TAGs %3$d · current GID %4$d</string>
+    <string name="local_tag_update_paused">TAG update paused</string>
+    <string name="local_tag_update_failed">TAG update failed: %s</string>
+    <string name="local_tag_update_completed">TAG update completed</string>
+    <string name="local_tag_update_terminated">TAG update terminated</string>
+    <string name="local_tag_update_confirm_all">This will request every downloaded gallery page and replace its local TAG snapshot. Continue?</string>
+    <string name="local_tag_update_confirm_missing">This will request only downloaded galleries that have no local TAG entry. Continue?</string>
+    <string name="local_tag_update_confirm_terminate">Terminate this task? Its current position cannot be resumed after starting a new task.</string>
+    <string name="local_tag_update_nothing">No galleries need a TAG update</string>
 </resources>

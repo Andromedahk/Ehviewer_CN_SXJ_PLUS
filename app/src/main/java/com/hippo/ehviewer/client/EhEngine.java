@@ -73,6 +73,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -93,6 +94,10 @@ import org.jsoup.nodes.Document;
 import org.jsoup.select.Elements;
 
 public class EhEngine {
+
+    public interface CallRegistrar {
+        void register(Call call) throws Throwable;
+    }
 
     private static final String TAG = EhEngine.class.getSimpleName();
 
@@ -356,17 +361,67 @@ public class EhEngine {
             throw e;
         }
     }
+
+    /** One gdata request for at most 25 galleries, retaining per-gallery API error messages. */
+    public static Map<Long, String> getGalleryTagMetadataBatch(
+            OkHttpClient okHttpClient, List<GalleryInfo> galleryInfoList,
+            @Nullable CallRegistrar registrar) throws Throwable {
+        if (galleryInfoList.size() > 25) {
+            throw new IllegalArgumentException("gdata accepts at most 25 galleries");
+        }
+        JSONObject json = new JSONObject();
+        json.put("method", "gdata");
+        JSONArray gidList = new JSONArray();
+        for (GalleryInfo info : galleryInfoList) {
+            JSONArray item = new JSONArray();
+            item.put(info.gid);
+            item.put(info.token);
+            gidList.put(item);
+        }
+        json.put("gidlist", gidList);
+        json.put("namespace", 1);
+        String url = EhUrl.getApiUrl();
+        Request request = new EhRequestBuilder(url, EhUrl.getReferer(), EhUrl.getOrigin())
+                .post(RequestBody.create(MEDIA_TYPE_JSON, json.toString()))
+                .build();
+        Call call = okHttpClient.newCall(request);
+        if (registrar != null) registrar.register(call);
+
+        String body = null;
+        Headers headers = null;
+        int code = -1;
+        try {
+            try (Response response = call.execute()) {
+                code = response.code();
+                headers = response.headers();
+                assert response.body() != null;
+                body = response.body().string();
+                return GalleryApiParser.parseWithErrors(body, galleryInfoList);
+            }
+        } catch (Throwable error) {
+            ExceptionUtils.throwIfFatal(error);
+            throwException(call, code, headers, body, error);
+            throw error;
+        }
+    }
 //    https://e-hentai.org/g/2914213/fc8bce61d9/
     public static GalleryDetail getGalleryDetail(@Nullable EhClient.Task task, OkHttpClient okHttpClient,
                                                  String url) throws Throwable {
+        return getGalleryDetail(okHttpClient, url, task == null ? null : task::setCall);
+    }
+
+    /** Gallery-detail request variant used by persistent workers that need immediate cancel. */
+    public static GalleryDetail getGalleryDetail(OkHttpClient okHttpClient, String url,
+                                                  @Nullable CallRegistrar registrar)
+            throws Throwable {
         String referer = EhUrl.getReferer();
         Log.d(TAG, url);
         Request request = new EhRequestBuilder(url, referer).build();
         Call call = okHttpClient.newCall(request);
 
         // Put call
-        if (null != task) {
-            task.setCall(call);
+        if (registrar != null) {
+            registrar.register(call);
         }
 
         String body = null;

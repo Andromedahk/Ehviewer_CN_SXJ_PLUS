@@ -453,7 +453,7 @@
     <string name="download_search_gallery">搜索画廊</string>
     <string name="download_search_tags">搜索本地 TAG</string>
     <string name="download_search_tags_hint">例如：artist:作者名  female:full color</string>
-    <string name="download_search_tags_description">输入完整 TAG 或其前缀；多个必须同时满足的 TAG 使用两个空格或换行分隔。清空输入可取消筛选。</string>
+    <string name="download_search_tags_description">支持忽略大小写的部分文字模糊匹配；多个必须同时满足的条件使用两个空格或换行分隔。搜索只查询本地索引，不会扫描 NAS 文件。清空输入可取消筛选。</string>
     <string name="download_search_tags_empty">没有下载画廊匹配这些 TAG</string>
     <string name="download_search_hint">输入关键字</string>
     <string name="reset_reading_progress_message">重置所有已下载画廊的阅读进度？</string>
@@ -1044,5 +1044,25 @@
     <string name="imported_archive_info_title">本地导入信息</string>
     <string name="imported_archive_info_message">这是从本地存储中导入的项目</string>
     <string name="imported_archive_category">本地导入</string>
+
+    <string name="local_tag_update_title">更新已下载画廊 TAG</string>
+    <string name="local_tag_update_description">访问画廊页面，将 TAG 写入本地 .extag 和本地搜索索引；不会扫描原图目录或 NAS 文件。无法访问的画廊会根据服务器返回提示写入唯一的状态 TAG。</string>
+    <string name="local_tag_update_all">更新全部已下载画廊</string>
+    <string name="local_tag_update_missing">只更新没有 TAG 的画廊</string>
+    <string name="local_tag_update_resume">从上次位置继续</string>
+    <string name="local_tag_update_pause">暂停</string>
+    <string name="local_tag_update_terminate">终止</string>
+    <string name="local_tag_update_waiting">当前没有 TAG 更新任务</string>
+    <string name="local_tag_update_preparing">正在建立本地更新队列…</string>
+    <string name="local_tag_update_progress">%1$d/%2$d · GID %3$d</string>
+    <string name="local_tag_update_detail">已完成 %1$d/%2$d · 状态 TAG %3$d · 当前 GID %4$d</string>
+    <string name="local_tag_update_paused">TAG 更新已暂停</string>
+    <string name="local_tag_update_failed">TAG 更新失败：%s</string>
+    <string name="local_tag_update_completed">TAG 更新完成</string>
+    <string name="local_tag_update_terminated">TAG 更新已终止</string>
+    <string name="local_tag_update_confirm_all">这将逐个访问全部已下载画廊并替换其本地 TAG 快照，是否继续？</string>
+    <string name="local_tag_update_confirm_missing">这将只访问本地没有 TAG 记录的已下载画廊，是否继续？</string>
+    <string name="local_tag_update_confirm_terminate">确定终止当前任务吗？创建新任务后将不能继续这个位置。</string>
+    <string name="local_tag_update_nothing">没有需要更新 TAG 的画廊</string>
 
 </resources>

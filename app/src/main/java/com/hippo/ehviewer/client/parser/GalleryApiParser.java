@@ -25,16 +25,29 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public class GalleryApiParser {
 
     public static void parse(String body, List<GalleryInfo> galleryInfoList) throws JSONException {
+        parseWithErrors(body, galleryInfoList);
+    }
+
+    /** Parses successful metadata and returns gallery-specific API error messages by GID. */
+    public static Map<Long, String> parseWithErrors(
+            String body, List<GalleryInfo> galleryInfoList) throws JSONException {
         JSONObject jo = new JSONObject(body);
         JSONArray ja = jo.getJSONArray("gmetadata");
+        Map<Long, String> errors = new LinkedHashMap<>();
 
         for (int i = 0, length = ja.length(); i < length; i++) {
             JSONObject g = ja.getJSONObject(i);
             long gid = g.getLong("gid");
+            if (g.has("error")) {
+                errors.put(gid, g.optString("error", "Unknown gallery API response"));
+                continue;
+            }
             GalleryInfo gi = getGalleryInfoByGid(galleryInfoList, gid);
             if (gi == null) {
                 continue;
@@ -57,6 +70,7 @@ public class GalleryApiParser {
             gi.pages = NumberUtils.parseIntSafely(g.getString("filecount"), 0);
             gi.generateSLang();
         }
+        return errors;
     }
 
     private static GalleryInfo getGalleryInfoByGid(List<GalleryInfo> galleryInfoList, long gid) {

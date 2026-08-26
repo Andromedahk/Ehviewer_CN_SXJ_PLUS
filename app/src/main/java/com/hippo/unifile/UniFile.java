@@ -203,6 +203,14 @@ public abstract class UniFile {
     public abstract UniFile createFile(String displayName);
 
     /**
+     * Returns a child prepared for an immediate truncating write. Backends with expensive
+     * existence probes may override this to defer physical creation until the stream is opened.
+     */
+    public UniFile createFileForOverwrite(String displayName) {
+        return createFile(displayName);
+    }
+
+    /**
      * Create a new directory as a direct child of this directory.
      *
      * @param displayName name of new directory

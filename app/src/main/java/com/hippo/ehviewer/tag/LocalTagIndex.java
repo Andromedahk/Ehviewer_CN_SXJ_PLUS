@@ -15,10 +15,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-/** Indexed local tag lookup. Queries are ANDed and use B-tree prefix ranges. */
+/** Local tag lookup. One compact search row per gallery supports substring matching. */
 public final class LocalTagIndex extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "local_gallery_tags.db";
-    private static final int DATABASE_VERSION = 1;
+    private static final int DATABASE_VERSION = 2;
     private static final int MAX_QUERY_TERMS = 8;
     private static volatile LocalTagIndex instance;
 
@@ -57,11 +57,15 @@ public final class LocalTagIndex extends SQLiteOpenHelper {
                 "PRIMARY KEY(gid, qualified)) WITHOUT ROWID");
         db.execSQL("CREATE INDEX tag_qualified ON tag(qualified, gid)");
         db.execSQL("CREATE INDEX tag_value ON tag(value, gid)");
+        db.execSQL("CREATE TABLE gallery_search (" +
+                "gid INTEGER PRIMARY KEY," +
+                "search_text TEXT NOT NULL)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         db.execSQL("DROP TABLE IF EXISTS tag");
+        db.execSQL("DROP TABLE IF EXISTS gallery_search");
         onCreate(db);
     }
 
@@ -70,8 +74,10 @@ public final class LocalTagIndex extends SQLiteOpenHelper {
         db.beginTransaction();
         try {
             db.delete("tag", "gid=?", new String[]{Long.toString(gid)});
+            db.delete("gallery_search", "gid=?", new String[]{Long.toString(gid)});
             SQLiteStatement insert = db.compileStatement(
                     "INSERT OR IGNORE INTO tag(gid,qualified,namespace,value) VALUES(?,?,?,?)");
+            StringBuilder searchText = new StringBuilder();
             for (String raw : tags) {
                 String qualified = normalize(raw);
                 if (qualified.isEmpty()) continue;
@@ -85,6 +91,15 @@ public final class LocalTagIndex extends SQLiteOpenHelper {
                 insert.bindString(3, namespace);
                 insert.bindString(4, value);
                 insert.executeInsert();
+                if (searchText.length() > 0) searchText.append('\n');
+                searchText.append(qualified);
+            }
+            if (searchText.length() > 0) {
+                SQLiteStatement search = db.compileStatement(
+                        "INSERT OR REPLACE INTO gallery_search(gid,search_text) VALUES(?,?)");
+                search.bindLong(1, gid);
+                search.bindString(2, searchText.toString());
+                search.executeInsert();
             }
             db.setTransactionSuccessful();
         } finally {
@@ -93,41 +108,59 @@ public final class LocalTagIndex extends SQLiteOpenHelper {
     }
 
     public void remove(long gid) {
-        getWritableDatabase().delete("tag", "gid=?", new String[]{Long.toString(gid)});
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            String[] args = new String[]{Long.toString(gid)};
+            db.delete("tag", "gid=?", args);
+            db.delete("gallery_search", "gid=?", args);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     /**
-     * Double spaces/newlines separate multiple required tags. A namespace may be supplied as
-     * "female:...". Each term uses prefix matching, which stays index-backed and predictable.
+     * Double spaces/newlines separate required terms. Every term is a case-insensitive substring,
+     * so incomplete words and namespace-qualified fragments both match. Only this local database
+     * is read; source image folders and SMB storage are never touched.
      */
     @NonNull
     public Set<Long> search(@NonNull String query) {
         List<String> terms = splitTerms(query);
         if (terms.isEmpty()) return new HashSet<>();
 
-        StringBuilder sql = new StringBuilder("SELECT DISTINCT t0.gid FROM tag t0 ");
-        for (int i = 1; i < terms.size(); i++) {
-            sql.append("JOIN tag t").append(i).append(" ON t")
-                    .append(i).append(".gid=t0.gid ");
-        }
-        sql.append("WHERE ");
+        StringBuilder sql = new StringBuilder("SELECT gid FROM gallery_search WHERE ");
         List<String> args = new ArrayList<>();
         for (int i = 0; i < terms.size(); i++) {
             if (i > 0) sql.append(" AND ");
-            String term = terms.get(i);
-            boolean qualified = term.indexOf(':') >= 0;
-            String column = qualified ? "qualified" : "value";
-            sql.append("(t").append(i).append('.').append(column)
-                    .append(">=? AND t").append(i).append('.').append(column)
-                    .append("<?)");
-            args.add(term);
-            args.add(upperBound(term));
+            sql.append("instr(search_text, ?) > 0");
+            args.add(terms.get(i));
         }
 
         Set<Long> result = new LinkedHashSet<>();
         try (Cursor cursor = getReadableDatabase().rawQuery(sql.toString(),
                 args.toArray(new String[0]))) {
             while (cursor.moveToNext()) result.add(cursor.getLong(0));
+        }
+        return result;
+    }
+
+    public boolean hasTags(long gid) {
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM gallery_search WHERE gid=? LIMIT 1",
+                new String[]{Long.toString(gid)})) {
+            return cursor.moveToFirst();
+        }
+    }
+
+    @NonNull
+    public List<String> getTags(long gid) {
+        List<String> result = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT qualified FROM tag WHERE gid=? ORDER BY qualified",
+                new String[]{Long.toString(gid)})) {
+            while (cursor.moveToNext()) result.add(cursor.getString(0));
         }
         return result;
     }
@@ -160,7 +193,4 @@ public final class LocalTagIndex extends SQLiteOpenHelper {
         return normalized;
     }
 
-    private static String upperBound(String prefix) {
-        return prefix + '\uffff';
-    }
 }

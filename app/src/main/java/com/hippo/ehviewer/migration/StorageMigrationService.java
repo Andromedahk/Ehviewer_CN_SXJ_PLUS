@@ -38,8 +38,10 @@ import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -53,8 +55,9 @@ public final class StorageMigrationService extends Service {
             "com.hippo.ehviewer.action.PAUSE_STORAGE_MIGRATION";
 
     private static final int NOTIFICATION_ID = 0x534d42;
-    private static final int COPY_BUFFER_SIZE = 256 * 1024;
-    private static final int CHECKPOINT_FILE_INTERVAL = 32;
+    private static final int COPY_BUFFER_SIZE = 1024 * 1024;
+    private static final int CHECKPOINT_FILE_INTERVAL = 128;
+    private static final long CHECKPOINT_TIME_INTERVAL_MS = 2000L;
 
     private final Object workerLock = new Object();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -255,9 +258,23 @@ public final class StorageMigrationService extends Service {
         }
         store.beginCopy(gallery.gid, sourceFiles.length, totalBytes);
 
+        Map<String, UniFile> localDestinationFiles = null;
+        if (!destinationIsSmb) {
+            UniFile[] existing = destinationDir.listFiles();
+            if (existing == null) {
+                throw new IOException("Cannot list " + destinationDir.getUri());
+            }
+            localDestinationFiles = new HashMap<>(existing.length * 2 + 1);
+            for (UniFile file : existing) {
+                String name = file.getName();
+                if (name != null) localDestinationFiles.put(name, file);
+            }
+        }
+
         long pendingFiles = 0L;
         long pendingBytes = 0L;
         String lastCheckpoint = gallery.copyCheckpoint;
+        long lastCheckpointTime = android.os.SystemClock.elapsedRealtime();
         for (UniFile source : sourceFiles) {
             checkContinue();
             String filename = source.getName();
@@ -266,15 +283,18 @@ public final class StorageMigrationService extends Service {
                     && filename.compareTo(gallery.copyCheckpoint) <= 0) {
                 continue;
             }
-            store.setCurrent(gallery.gid, filename);
-            long copied = copyFile(source, destinationDir, filename, destinationIsSmb);
+            long copied = copyFile(source, destinationDir, filename, destinationIsSmb,
+                    localDestinationFiles);
             pendingFiles++;
             pendingBytes += copied;
             lastCheckpoint = filename;
-            if (pendingFiles >= CHECKPOINT_FILE_INTERVAL) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (pendingFiles >= CHECKPOINT_FILE_INTERVAL
+                    || now - lastCheckpointTime >= CHECKPOINT_TIME_INTERVAL_MS) {
                 store.checkpointCopy(gallery.gid, lastCheckpoint, pendingFiles, pendingBytes);
                 pendingFiles = 0L;
                 pendingBytes = 0L;
+                lastCheckpointTime = now;
                 notificationManager.notify(NOTIFICATION_ID, buildNotification(true));
             }
         }
@@ -285,15 +305,19 @@ public final class StorageMigrationService extends Service {
     }
 
     private long copyFile(UniFile source, UniFile destinationDir, String filename,
-                          boolean destinationIsSmb)
+                          boolean destinationIsSmb,
+                          @Nullable Map<String, UniFile> localDestinationFiles)
             throws Exception {
         long sourceLength = source.length();
         // An SMB existence probe costs one or more network round trips per file. Checkpoints make
-        // overwriting the at-most-31 uncommitted files safe, and SMB rename commits with replace.
-        UniFile existing = destinationIsSmb ? null : destinationDir.findFile(filename);
+        // overwriting the small uncommitted tail safe, and SMB rename commits with replace.
+        UniFile existing = destinationIsSmb || localDestinationFiles == null
+                ? null : localDestinationFiles.get(filename);
 
         String tempName = filename + ".ehmigrate.part";
-        UniFile temp = destinationDir.createFile(tempName);
+        UniFile temp = localDestinationFiles != null
+                ? localDestinationFiles.get(tempName) : null;
+        if (temp == null) temp = destinationDir.createFileForOverwrite(tempName);
         if (temp == null) throw new IOException("Cannot create " + tempName);
         InputStream input = null;
         OutputStream output = null;
@@ -308,7 +332,6 @@ public final class StorageMigrationService extends Service {
                 output.write(buffer, 0, count);
                 copied += count;
             }
-            output.flush();
             output.close();
             output = null;
         } catch (PauseRequestedException error) {
@@ -344,6 +367,7 @@ public final class StorageMigrationService extends Service {
                 ? knownSourceFiles : listSourceImages(sourceDir);
         int pending = 0;
         String checkpoint = gallery.cleanupCheckpoint;
+        long lastCheckpointTime = android.os.SystemClock.elapsedRealtime();
         for (UniFile source : sourceFiles) {
             checkContinue();
             String filename = source.getName();
@@ -357,9 +381,12 @@ public final class StorageMigrationService extends Service {
             }
             checkpoint = filename;
             pending++;
-            if (pending >= CHECKPOINT_FILE_INTERVAL) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (pending >= CHECKPOINT_FILE_INTERVAL
+                    || now - lastCheckpointTime >= CHECKPOINT_TIME_INTERVAL_MS) {
                 store.checkpointCleanup(gallery.gid, checkpoint);
                 pending = 0;
+                lastCheckpointTime = now;
             }
         }
         if (checkpoint != null) store.checkpointCleanup(gallery.gid, checkpoint);
@@ -440,7 +467,9 @@ public final class StorageMigrationService extends Service {
                 new Intent(this, StorageMigrationActivity.class), pendingFlags());
         Intent controlIntent = new Intent(this, StorageMigrationService.class)
                 .setAction(ongoing ? ACTION_PAUSE : ACTION_RESUME);
-        PendingIntent control = PendingIntent.getService(this, 1, controlIntent, pendingFlags());
+        PendingIntent control = !ongoing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? PendingIntent.getForegroundService(this, 1, controlIntent, pendingFlags())
+                : PendingIntent.getService(this, 1, controlIntent, pendingFlags());
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, channelId)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
                 .setContentTitle(getString(R.string.storage_migration_title))

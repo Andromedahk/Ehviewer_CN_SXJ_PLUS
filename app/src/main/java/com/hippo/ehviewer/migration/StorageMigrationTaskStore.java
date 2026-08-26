@@ -211,16 +211,6 @@ public final class StorageMigrationTaskStore extends SQLiteOpenHelper {
                 new String[]{Long.toString(TASK_ID)});
     }
 
-    public void setCurrent(long gid, @Nullable String filename) {
-        ContentValues values = new ContentValues();
-        values.put("current_gid", gid);
-        if (filename == null) values.putNull("current_file");
-        else values.put("current_file", filename);
-        values.put("updated_at", System.currentTimeMillis());
-        getWritableDatabase().update("task", values, "id=?",
-                new String[]{Long.toString(TASK_ID)});
-    }
-
     public void beginCopy(long gid, long totalFiles, long totalBytes) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
@@ -276,13 +266,25 @@ public final class StorageMigrationTaskStore extends SQLiteOpenHelper {
     }
 
     public void checkpointCleanup(long gid, @Nullable String filename) {
-        ContentValues values = new ContentValues();
-        values.put("state", GALLERY_CLEANUP);
-        if (filename == null) values.putNull("cleanup_checkpoint");
-        else values.put("cleanup_checkpoint", filename);
-        getWritableDatabase().update("gallery", values, "task_id=? AND gid=?",
-                new String[]{Long.toString(TASK_ID), Long.toString(gid)});
-        setCurrent(gid, filename);
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            ContentValues values = new ContentValues();
+            values.put("state", GALLERY_CLEANUP);
+            if (filename == null) values.putNull("cleanup_checkpoint");
+            else values.put("cleanup_checkpoint", filename);
+            db.update("gallery", values, "task_id=? AND gid=?",
+                    new String[]{Long.toString(TASK_ID), Long.toString(gid)});
+            ContentValues task = new ContentValues();
+            task.put("current_gid", gid);
+            if (filename == null) task.putNull("current_file");
+            else task.put("current_file", filename);
+            task.put("updated_at", System.currentTimeMillis());
+            db.update("task", task, "id=?", new String[]{Long.toString(TASK_ID)});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     public void completeGallery(long gid) {
