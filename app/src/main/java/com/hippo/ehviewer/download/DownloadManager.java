@@ -37,6 +37,7 @@ import com.hippo.ehviewer.dao.DownloadLabel;
 import com.hippo.ehviewer.spider.SpiderDen;
 import com.hippo.ehviewer.spider.SpiderInfo;
 import com.hippo.ehviewer.spider.SpiderQueen;
+import com.hippo.ehviewer.tag.LocalGalleryTagStore;
 import com.hippo.lib.image.Image;
 //import com.hippo.lib.image.Image1;
 import com.hippo.unifile.UniFile;
@@ -365,6 +366,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         DownloadInfo info = mAllInfoMap.get(galleryInfo.gid);
 
         if (info != null) { // Get it in download list
+            LocalGalleryTagStore.scheduleWrite(galleryInfo);
             if (info.state != DownloadInfo.STATE_WAIT) {
                 // Set state DownloadInfo.STATE_WAIT
                 info.state = DownloadInfo.STATE_WAIT;
@@ -412,6 +414,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             // Save to
             bindNewDownloadStorage(info.gid);
             EhDB.putDownloadInfo(info);
+            LocalGalleryTagStore.scheduleWrite(galleryInfo);
 
             // Notify
             for (DownloadInfoListener l : mDownloadInfoListeners) {
@@ -561,6 +564,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             // Save to
             bindNewDownloadStorage(info.gid);
             EhDB.putDownloadInfo(info);
+            LocalGalleryTagStore.scheduleWrite(info);
         }
 
         // Sort all download list
@@ -617,6 +621,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         // Save to
         bindNewDownloadStorage(info.gid);
         EhDB.putDownloadInfo(info);
+        LocalGalleryTagStore.scheduleWrite(galleryInfo);
 
         // Notify
         for (DownloadInfoListener l : mDownloadInfoListeners) {
@@ -653,6 +658,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         // Save to
         bindNewDownloadStorage(info.gid);
         EhDB.putDownloadInfo(info);
+        LocalGalleryTagStore.scheduleWrite(galleryInfo);
         mAllInfoMap.put(galleryInfo.gid, info);
     }
 
@@ -730,6 +736,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         if (info != null) {
             // Remove from DB
             EhDB.removeDownloadInfo(info.gid);
+            LocalGalleryTagStore.remove(info.gid);
 
             // Remove all list and map
             mAllInfoList.remove(info);
@@ -766,6 +773,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
 
             // Remove from DB
             EhDB.removeDownloadInfo(info.gid);
+            LocalGalleryTagStore.remove(info.gid);
 
             // Remove from all info map
             mAllInfoList.remove(info);
@@ -1060,7 +1068,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         }
     }
 
-    boolean isIdle() {
+    public synchronized boolean isIdle() {
         return mCurrentTask == null && mWaitList.isEmpty();
     }
 

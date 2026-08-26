@@ -184,6 +184,11 @@
             android:configChanges="screenSize|uiMode"
             android:theme="@style/AppTheme.Settings" />
         <activity
+            android:name=".ui.StorageMigrationActivity"
+            android:configChanges="screenSize|uiMode"
+            android:label="@string/storage_migration_title"
+            android:theme="@style/AppTheme.Settings" />
+        <activity
             android:name=".ui.ExcludedLanguagesActivity"
             android:configChanges="screenSize|uiMode"
             android:label="@string/excluded_languages"
@@ -249,6 +254,11 @@
             android:name=".download.DownloadService"
             android:foregroundServiceType="dataSync"
             android:label="@string/download_service_label" />
+        <service
+            android:name=".migration.StorageMigrationService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:label="@string/storage_migration_title" />
 
         <provider
             android:name="com.hippo.content.FileProvider"

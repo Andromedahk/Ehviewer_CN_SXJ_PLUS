@@ -504,6 +504,20 @@ public class EhDB {
         return sDaoSession.getDownloadDirnameDao().load(gid) != null;
     }
 
+    /** Only completed galleries are safe to move while preserving offline readability. */
+    @NonNull
+    public static synchronized List<DownloadDirname> getFinishedDownloadStorageBindings() {
+        List<DownloadDirname> result = new ArrayList<>();
+        for (DownloadInfo info : sDaoSession.getDownloadsDao().loadAll()) {
+            if (info.getState() != DownloadInfo.STATE_FINISH) continue;
+            DownloadDirname binding = sDaoSession.getDownloadDirnameDao().load(info.getGid());
+            if (binding != null && binding.getDirname() != null) {
+                result.add(binding);
+            }
+        }
+        return result;
+    }
+
     @NonNull
     public static synchronized String getDownloadStorageType(long gid) {
         DownloadDirname raw = sDaoSession.getDownloadDirnameDao().load(gid);

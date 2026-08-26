@@ -34,6 +34,7 @@ final class SmbUniFile extends UniFile {
     private String relativePath;
     private volatile boolean directoryReady;
     private volatile boolean fileReady;
+    private volatile long knownLength = -1L;
 
     SmbUniFile(@Nullable UniFile parent, @NonNull String profileId, @NonNull String relativePath) {
         super(parent);
@@ -86,6 +87,7 @@ final class SmbUniFile extends UniFile {
                         SMB2CreateDisposition.FILE_OPEN_IF,
                         EnumSet.of(SMB2CreateOptions.FILE_NON_DIRECTORY_FILE))) {
                     child.fileReady = true;
+                    child.knownLength = -1L;
                     return child;
                 }
             });
@@ -172,9 +174,12 @@ final class SmbUniFile extends UniFile {
 
     @Override
     public long length() {
+        if (fileReady && knownLength >= 0L) return knownLength;
         try {
-            return withShare(share -> share.getFileInformation(remotePath())
+            long result = withShare(share -> share.getFileInformation(remotePath())
                     .getStandardInformation().getEndOfFile());
+            knownLength = result;
+            return result;
         } catch (IOException e) {
             return -1L;
         }
@@ -252,6 +257,7 @@ final class SmbUniFile extends UniFile {
             if (result) {
                 directoryReady = false;
                 fileReady = false;
+                knownLength = -1L;
             }
             return result;
         } catch (IOException e) {
@@ -274,8 +280,16 @@ final class SmbUniFile extends UniFile {
                 for (FileIdBothDirectoryInformation item : list) {
                     String name = item.getFileName();
                     if (".".equals(name) || "..".equals(name)) continue;
-                    UniFile child = subFile(name);
-                    if (child != null) result.add(child);
+                    SmbUniFile child = (SmbUniFile) subFile(name);
+                    if (child != null) {
+                        boolean directory = EnumWithValue.EnumUtils.isSet(
+                                item.getFileAttributes(),
+                                FileAttributes.FILE_ATTRIBUTE_DIRECTORY);
+                        child.directoryReady = directory;
+                        child.fileReady = !directory;
+                        child.knownLength = directory ? -1L : item.getEndOfFile();
+                        result.add(child);
+                    }
                 }
                 return result.toArray(new UniFile[0]);
             });
@@ -340,6 +354,7 @@ final class SmbUniFile extends UniFile {
     @Override
     public OutputStream openOutputStream(boolean append) throws IOException {
         if (!ensureFile()) throw new IOException("Unable to create SMB file");
+        knownLength = -1L;
         return withShare(share -> {
             com.hierynomus.smbj.share.File file = share.openFile(
                     remotePath(),

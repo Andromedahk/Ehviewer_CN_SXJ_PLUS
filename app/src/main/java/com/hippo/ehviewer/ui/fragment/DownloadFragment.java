@@ -38,6 +38,7 @@ import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.download.DownloadManager;
 import com.hippo.ehviewer.ui.CommonOperations;
 import com.hippo.ehviewer.ui.DirPickerActivity;
+import com.hippo.ehviewer.ui.StorageMigrationActivity;
 import com.hippo.unifile.UniFile;
 import com.hippo.util.ExceptionUtils;
 import com.hippo.yorozuya.IOUtils;
@@ -66,6 +67,7 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
     public static final String KEY_EXPORT_DOWNLOAD_ITEMS = "export_download_items";
     public static final String KEY_IMPORT_DOWNLOAD_ITEMS = "import_download_items";
     public static final String KEY_CLEAN_INVALID_DOWNLOAD = "clean_invalid_download";
+    public static final String KEY_STORAGE_MIGRATION = "storage_migration";
 
     @Nullable
     private Preference mDownloadLocation;
@@ -82,6 +84,7 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         Preference exportDownloadItems = findPreference(KEY_EXPORT_DOWNLOAD_ITEMS);
         Preference importDownloadItems = findPreference(KEY_IMPORT_DOWNLOAD_ITEMS);
         Preference cleanInvalidDownload = findPreference(KEY_CLEAN_INVALID_DOWNLOAD);
+        Preference storageMigration = findPreference(KEY_STORAGE_MIGRATION);
         Preference preloadImage = findPreference("preload_image");
         Preference imageResolutionPref = findPreference(Settings.KEY_IMAGE_RESOLUTION);
 
@@ -128,6 +131,9 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         if (cleanInvalidDownload != null) {
             cleanInvalidDownload.setOnPreferenceClickListener(this);
         }
+        if (storageMigration != null) {
+            storageMigration.setOnPreferenceClickListener(this);
+        }
     }
 
     @Override
@@ -173,6 +179,9 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
                     .setPositiveButton(android.R.string.ok, (dialog, which) -> new CleanInvalidDownloadTask(this).execute())
                     .setNegativeButton(android.R.string.cancel, null)
                     .show();
+            return true;
+        } else if (KEY_STORAGE_MIGRATION.equals(key)) {
+            startActivity(new Intent(requireContext(), StorageMigrationActivity.class));
             return true;
         }
         return false;
@@ -641,4 +650,3 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         }
     }
 }
-

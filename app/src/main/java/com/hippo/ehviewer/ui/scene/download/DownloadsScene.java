@@ -36,6 +36,7 @@ import android.graphics.drawable.NinePatchDrawable;
 import android.net.Uri;
 import android.os.AsyncTask;
 import android.os.Bundle;
+import android.text.InputType;
 import android.util.Log;
 import android.util.SparseBooleanArray;
 import android.view.Display;
@@ -47,6 +48,7 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -95,6 +97,7 @@ import com.hippo.ehviewer.event.SomethingNeedRefresh;
 import com.hippo.ehviewer.spider.SpiderInfo;
 import com.hippo.ehviewer.sync.DownloadListInfosExecutor;
 import com.hippo.ehviewer.sync.DownloadSpiderInfoExecutor;
+import com.hippo.ehviewer.tag.LocalGalleryTagStore;
 import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.MainActivity;
 import com.hippo.ehviewer.ui.annotation.ViewLifeCircle;
@@ -131,6 +134,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 public class DownloadsScene extends ToolbarScene
         implements DownloadManager.DownloadInfoListener, DownloadSearchCallback,
@@ -217,6 +221,8 @@ public class DownloadsScene extends ToolbarScene
     private SearchBarMover mSearchBarMover;
     private boolean mSearchMode = false;
     public String searchKey = null;
+    @Nullable
+    private String mTagSearchKey;
 
     private int mInitPosition = -1;
 
@@ -797,6 +803,12 @@ public class DownloadsScene extends ToolbarScene
                 gotoSearch(context);
                 return true;
             }
+            case R.id.search_download_tags: {
+                Context context = getEHContext();
+                if (context == null) return false;
+                showTagSearchDialog(context);
+                return true;
+            }
             case R.id.all:
             case R.id.sort_by_default:
             case R.id.download_done:
@@ -846,6 +858,89 @@ public class DownloadsScene extends ToolbarScene
 //                return true;
         }
         return false;
+    }
+
+    private void showTagSearchDialog(@NonNull Context context) {
+        EditText input = new EditText(context);
+        input.setSingleLine(false);
+        input.setMaxLines(4);
+        input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setHint(R.string.download_search_tags_hint);
+        input.setText(mTagSearchKey);
+        int padding = Math.round(20 * context.getResources().getDisplayMetrics().density);
+        LinearLayout container = new LinearLayout(context);
+        container.setPadding(padding, 0, padding, 0);
+        container.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        AlertDialog dialog = new AlertDialog.Builder(context)
+                .setTitle(R.string.download_search_tags)
+                .setMessage(R.string.download_search_tags_description)
+                .setView(container)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(view -> {
+                    String query = input.getText().toString().trim();
+                    dialog.dismiss();
+                    if (query.isEmpty()) {
+                        mTagSearchKey = null;
+                        updateForLabel();
+                        updateAdapter();
+                        updateView();
+                    } else {
+                        searchLocalTags(context, query);
+                    }
+                }));
+        dialog.show();
+    }
+
+    private void searchLocalTags(@NonNull Context context, @NonNull String query) {
+        if (searching) {
+            Toast.makeText(context, R.string.download_searching, Toast.LENGTH_LONG).show();
+            return;
+        }
+        mTagSearchKey = query;
+        updateForLabel();
+        List<DownloadInfo> source = mList == null
+                ? Collections.emptyList() : new ArrayList<>(mList);
+        searching = true;
+        if (mProgressView != null) mProgressView.setVisibility(View.VISIBLE);
+        if (mRecyclerView != null) mRecyclerView.setVisibility(View.GONE);
+        LocalGalleryTagStore.searchAsync(context, query,
+                new LocalGalleryTagStore.SearchCallback() {
+                    @Override
+                    public void onResult(@NonNull Set<Long> gids) {
+                        if (!isAdded()) return;
+                        List<DownloadInfo> result = new ArrayList<>();
+                        for (DownloadInfo info : source) {
+                            if (gids.contains(info.gid)) result.add(info);
+                        }
+                        mList = result;
+                        updateAdapter();
+                        if (mProgressView != null) mProgressView.setVisibility(View.GONE);
+                        if (mRecyclerView != null) mRecyclerView.setVisibility(View.VISIBLE);
+                        searching = false;
+                        updateTitle();
+                        updatePaginationIndicator();
+                        updateView();
+                        queryUnreadSpiderInfo();
+                        if (result.isEmpty()) {
+                            Toast.makeText(context, R.string.download_search_tags_empty,
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+
+                    @Override
+                    public void onFailure(@NonNull Throwable error) {
+                        if (!isAdded()) return;
+                        searching = false;
+                        if (mProgressView != null) mProgressView.setVisibility(View.GONE);
+                        if (mRecyclerView != null) mRecyclerView.setVisibility(View.VISIBLE);
+                        Toast.makeText(context, R.string.download_searching_failed,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
     }
 
     private void gotoSearch(Context context) {

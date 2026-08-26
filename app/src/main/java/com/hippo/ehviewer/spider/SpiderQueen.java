@@ -194,11 +194,16 @@ public final class SpiderQueen implements Runnable {
                                                 @NonNull GalleryInfo galleryInfo, @Mode int mode) {
         OSUtils.checkMainLoop();
 
-        SpiderQueen queen = sQueenMap.get(galleryInfo.gid);
-        if (queen == null) {
-            EhApplication application = (EhApplication) context.getApplicationContext();
-            queen = new SpiderQueen(application, galleryInfo);
-            sQueenMap.put(galleryInfo.gid, queen);
+        SpiderQueen queen;
+        synchronized (sQueenMap) {
+            queen = sQueenMap.get(galleryInfo.gid);
+            if (queen == null) {
+                EhApplication application = (EhApplication) context.getApplicationContext();
+                queen = new SpiderQueen(application, galleryInfo);
+                sQueenMap.put(galleryInfo.gid, queen);
+            }
+        }
+        if (queen.mReadReference == 0 && queen.mDownloadReference == 0) {
             // Set mode
             queen.setMode(mode);
             queen.start();
@@ -289,7 +294,18 @@ public final class SpiderQueen implements Runnable {
         if (queen.mReadReference == 0 && queen.mDownloadReference == 0) {
             // Stop and remove if there is no reference
             queen.stop();
-            sQueenMap.remove(queen.mGalleryInfo.gid);
+            synchronized (sQueenMap) {
+                sQueenMap.remove(queen.mGalleryInfo.gid);
+            }
+        }
+    }
+
+    /** Atomically prevents a new reader from being created while a storage binding switches. */
+    public static boolean runIfGalleryInactive(long gid, @NonNull Runnable action) {
+        synchronized (sQueenMap) {
+            if (sQueenMap.get(gid) != null) return false;
+            action.run();
+            return true;
         }
     }
 

@@ -5,6 +5,7 @@ import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.client.data.GalleryDetail
 import com.hippo.ehviewer.client.data.GalleryTagGroup
 import com.hippo.ehviewer.dao.GalleryTags
+import com.hippo.ehviewer.tag.LocalGalleryTagStore
 
 class GalleryDetailTagsSyncTask(val detail: GalleryDetail) : Thread() {
     private val TAG = "TagsSyncTask"
@@ -22,6 +23,9 @@ class GalleryDetailTagsSyncTask(val detail: GalleryDetail) : Thread() {
                 EhDB.updateGalleryTags(galleryTags)
             } else {
                 EhDB.insertGalleryTags(galleryTags)
+            }
+            if (EhDB.hasDownloadInfo(detail.gid)) {
+                LocalGalleryTagStore.scheduleWrite(detail)
             }
         } catch (e: Exception) {
             Log.e(TAG, e.toString())
