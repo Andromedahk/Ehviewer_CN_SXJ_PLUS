@@ -26,6 +26,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.hippo.beerbelly.SimpleDiskCache;
+import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.EhCacheKeyFactory;
@@ -236,6 +237,25 @@ public final class SpiderDen {
                 EhDB.getDownloadStorageType(galleryInfo.gid),
                 EhDB.getDownloadStorageProfileId(galleryInfo.gid));
         return sourceRoot != null ? sourceRoot.subFile(dirname) : null;
+    }
+
+    /** Removes stale SMB source/staging state while preserving local thumbnails and TAG files. */
+    public static boolean resetSmbSourceForRedownload(@NonNull Context context,
+                                                       @NonNull GalleryInfo galleryInfo) {
+        if (!Settings.SOURCE_STORAGE_SMB.equals(
+                EhDB.getDownloadStorageType(galleryInfo.gid))) return false;
+        UniFile sourceDir = getExistingGallerySourceDir(galleryInfo);
+        if (sourceDir != null && sourceDir.isDirectory() && !sourceDir.delete()) return false;
+
+        UniFile metadataDir = getExistingGalleryMetadataDir(galleryInfo);
+        if (metadataDir != null && metadataDir.isDirectory()) {
+            UniFile staging = metadataDir.subFile(SOURCE_STAGING_DIRNAME);
+            if (staging != null && staging.isDirectory() && !staging.delete()) return false;
+            UniFile spiderInfo = metadataDir.subFile(SpiderQueen.SPIDER_INFO_FILENAME);
+            if (spiderInfo != null && spiderInfo.isFile() && !spiderInfo.delete()) return false;
+        }
+        EhApplication.getSpiderInfoCache(context).remove(Long.toString(galleryInfo.gid));
+        return true;
     }
 
     /** @deprecated Metadata callers should use the explicit method above. */

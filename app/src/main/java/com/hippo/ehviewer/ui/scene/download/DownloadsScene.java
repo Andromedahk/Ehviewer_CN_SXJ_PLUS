@@ -101,6 +101,7 @@ import com.hippo.ehviewer.tag.LocalGalleryTagStore;
 import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.LocalTagUpdateActivity;
 import com.hippo.ehviewer.ui.MainActivity;
+import com.hippo.ehviewer.ui.NasIntegrityActivity;
 import com.hippo.ehviewer.ui.annotation.ViewLifeCircle;
 import com.hippo.ehviewer.ui.scene.ToolbarScene;
 import com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter;
@@ -814,6 +815,12 @@ public class DownloadsScene extends ToolbarScene
                 Context context = getEHContext();
                 if (context == null) return false;
                 startActivity(new Intent(context, LocalTagUpdateActivity.class));
+                return true;
+            }
+            case R.id.check_nas_integrity: {
+                Context context = getEHContext();
+                if (context == null) return false;
+                startActivity(new Intent(context, NasIntegrityActivity.class));
                 return true;
             }
             case R.id.all:

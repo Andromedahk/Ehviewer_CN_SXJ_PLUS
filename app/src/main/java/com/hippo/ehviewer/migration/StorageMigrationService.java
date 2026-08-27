@@ -164,7 +164,14 @@ public final class StorageMigrationService extends Service {
                 }
                 activeGalleryGid = gallery.gid;
                 store.setCurrentGallery(gallery.gid);
-                migrateGallery(task, gallery, localRoot, nasRoot);
+                try {
+                    migrateGallery(task, gallery, localRoot, nasRoot);
+                } catch (SkippableGalleryException error) {
+                    if (!task.autoSkipInvalid
+                            || !store.skipInvalidGallery(gallery.gid, error.getMessage())) {
+                        throw error;
+                    }
+                }
                 activeGalleryGid = 0L;
                 notificationManager.notify(NOTIFICATION_ID, buildNotification(true));
             }
@@ -205,8 +212,18 @@ public final class StorageMigrationService extends Service {
         UniFile destinationRoot = localToNas ? nasRoot : localRoot;
         UniFile sourceDir = sourceRoot.findFile(gallery.dirname);
         if (sourceDir == null || !sourceDir.isDirectory()) {
-            throw new IOException(getString(R.string.storage_migration_gallery_missing,
+            throw new SkippableGalleryException(getString(
+                    R.string.storage_migration_gallery_missing,
                     gallery.gid));
+        }
+
+        UniFile[] sourceFiles = null;
+        if (gallery.state <= StorageMigrationTaskStore.GALLERY_COPYING) {
+            sourceFiles = listSourceImages(sourceDir);
+            if (sourceFiles.length == 0) {
+                throw new SkippableGalleryException(
+                        getString(R.string.storage_migration_no_images, gallery.gid));
+            }
         }
         UniFile destinationDir = destinationRoot.createDirectory(gallery.dirname);
         if (destinationDir == null || !destinationDir.isDirectory()) {
@@ -216,7 +233,7 @@ public final class StorageMigrationService extends Service {
 
         UniFile[] copiedSources = null;
         if (gallery.state <= StorageMigrationTaskStore.GALLERY_COPYING) {
-            copiedSources = copyGallery(gallery, sourceDir, destinationDir, localToNas);
+            copiedSources = copyGallery(gallery, destinationDir, localToNas, sourceFiles);
             store.setGalleryState(gallery.gid,
                     StorageMigrationTaskStore.GALLERY_READY_TO_SWITCH);
             gallery.state = StorageMigrationTaskStore.GALLERY_READY_TO_SWITCH;
@@ -250,12 +267,8 @@ public final class StorageMigrationService extends Service {
     }
 
     private UniFile[] copyGallery(StorageMigrationTaskStore.GalleryTask gallery,
-                                  UniFile sourceDir, UniFile destinationDir,
-                                  boolean destinationIsSmb) throws Exception {
-        UniFile[] sourceFiles = listSourceImages(sourceDir);
-        if (sourceFiles.length == 0) {
-            throw new IOException(getString(R.string.storage_migration_no_images, gallery.gid));
-        }
+                                  UniFile destinationDir, boolean destinationIsSmb,
+                                  @NonNull UniFile[] sourceFiles) throws Exception {
         long totalBytes = 0L;
         for (UniFile source : sourceFiles) {
             totalBytes += Math.max(0L, source.length());
@@ -520,5 +533,12 @@ public final class StorageMigrationService extends Service {
     }
 
     private static final class PauseRequestedException extends InterruptedIOException {
+    }
+
+    /** A gallery-local condition that retrying cannot fix without restoring source files. */
+    private static final class SkippableGalleryException extends IOException {
+        SkippableGalleryException(String message) {
+            super(message);
+        }
     }
 }

@@ -36,7 +36,7 @@ public final class StorageMigrationTaskStore extends SQLiteOpenHelper {
     public static final int GALLERY_SKIPPED = 5;
 
     private static final String DATABASE_NAME = "storage_migration.db";
-    private static final int DATABASE_VERSION = 2;
+    private static final int DATABASE_VERSION = 3;
     private static final long TASK_ID = 1L;
     private static final Pattern GALLERY_ID_IN_ERROR = Pattern.compile("(?<!\\d)(\\d{4,})(?!\\d)");
 
@@ -75,6 +75,7 @@ public final class StorageMigrationTaskStore extends SQLiteOpenHelper {
                 "direction INTEGER NOT NULL," +
                 "local_uri TEXT NOT NULL," +
                 "smb_profile TEXT NOT NULL," +
+                "auto_skip_invalid INTEGER NOT NULL DEFAULT 1," +
                 "state INTEGER NOT NULL," +
                 "total_galleries INTEGER NOT NULL DEFAULT 0," +
                 "completed_galleries INTEGER NOT NULL DEFAULT 0," +
@@ -115,6 +116,10 @@ public final class StorageMigrationTaskStore extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE task ADD COLUMN failed_gid INTEGER NOT NULL DEFAULT 0");
             db.execSQL("ALTER TABLE gallery ADD COLUMN skip_reason TEXT");
         }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE task ADD COLUMN auto_skip_invalid " +
+                    "INTEGER NOT NULL DEFAULT 1");
+        }
     }
 
     /**
@@ -124,6 +129,7 @@ public final class StorageMigrationTaskStore extends SQLiteOpenHelper {
      */
     public int createTask(int direction, @NonNull String localUri,
                           @NonNull String smbProfile,
+                          boolean autoSkipInvalid,
                           @NonNull List<DownloadDirname> bindings) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
@@ -137,6 +143,7 @@ public final class StorageMigrationTaskStore extends SQLiteOpenHelper {
             task.put("direction", direction);
             task.put("local_uri", localUri);
             task.put("smb_profile", smbProfile);
+            task.put("auto_skip_invalid", autoSkipInvalid ? 1 : 0);
             task.put("state", TASK_PAUSED);
             task.put("updated_at", System.currentTimeMillis());
             db.insertOrThrow("task", null, task);
@@ -179,6 +186,7 @@ public final class StorageMigrationTaskStore extends SQLiteOpenHelper {
             task.direction = intValue(cursor, "direction");
             task.localUri = stringValue(cursor, "local_uri");
             task.smbProfile = stringValue(cursor, "smb_profile");
+            task.autoSkipInvalid = intValue(cursor, "auto_skip_invalid") != 0;
             task.state = intValue(cursor, "state");
             task.totalGalleries = longValue(cursor, "total_galleries");
             task.completedGalleries = longValue(cursor, "completed_galleries");
@@ -285,34 +293,54 @@ public final class StorageMigrationTaskStore extends SQLiteOpenHelper {
             gid = resolveFailedGalleryId(db, failedGid, gid, reason);
             if (gid <= 0L) return false;
 
-            GalleryTask target = gallery(gid, db);
-            if (target == null) return false;
-            ContentValues gallery = new ContentValues();
-            gallery.put("state", GALLERY_SKIPPED);
-            if (reason == null) gallery.putNull("skip_reason");
-            else gallery.put("skip_reason", reason);
-            int changed = db.update("gallery", gallery, "task_id=? AND gid=?",
-                    new String[]{Long.toString(TASK_ID), Long.toString(gid)});
-            if (changed == 0) return false;
-
-            long galleryFiles = Math.max(0L, target.totalFiles);
-            long galleryBytes = Math.max(0L, target.totalBytes);
-            db.execSQL("UPDATE task SET skipped_galleries=skipped_galleries+1," +
-                            "total_files=MAX(0,total_files-?)," +
-                            "copied_files=MAX(0,copied_files-?)," +
-                            "total_bytes=MAX(0,total_bytes-?)," +
-                            "copied_bytes=MAX(0,copied_bytes-?)," +
-                            "state=?,current_gid=0,failed_gid=0,current_file=NULL," +
-                            "error=NULL,updated_at=? " +
-                            "WHERE id=?",
-                    new Object[]{galleryFiles, Math.max(0L, target.copiedFiles),
-                            galleryBytes, Math.max(0L, target.copiedBytes), TASK_PAUSED,
-                            System.currentTimeMillis(), TASK_ID});
+            if (!skipGallery(db, gid, reason, TASK_PAUSED)) return false;
             db.setTransactionSuccessful();
             return true;
         } finally {
             db.endTransaction();
         }
+    }
+
+    /** Skips a known non-retryable gallery while leaving the task running. */
+    public boolean skipInvalidGallery(long gid, @Nullable String reason) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (!skipGallery(db, gid, reason, TASK_RUNNING)) return false;
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private boolean skipGallery(SQLiteDatabase db, long gid, @Nullable String reason,
+                                int nextTaskState) {
+        GalleryTask target = gallery(gid, db);
+        if (target == null || target.state == GALLERY_DONE || target.state == GALLERY_SKIPPED) {
+            return false;
+        }
+        ContentValues gallery = new ContentValues();
+        gallery.put("state", GALLERY_SKIPPED);
+        if (reason == null) gallery.putNull("skip_reason");
+        else gallery.put("skip_reason", reason);
+        int changed = db.update("gallery", gallery, "task_id=? AND gid=?",
+                new String[]{Long.toString(TASK_ID), Long.toString(gid)});
+        if (changed == 0) return false;
+
+        long galleryFiles = Math.max(0L, target.totalFiles);
+        long galleryBytes = Math.max(0L, target.totalBytes);
+        db.execSQL("UPDATE task SET skipped_galleries=skipped_galleries+1," +
+                        "total_files=MAX(0,total_files-?)," +
+                        "copied_files=MAX(0,copied_files-?)," +
+                        "total_bytes=MAX(0,total_bytes-?)," +
+                        "copied_bytes=MAX(0,copied_bytes-?)," +
+                        "state=?,current_gid=0,failed_gid=0,current_file=NULL," +
+                        "error=NULL,updated_at=? WHERE id=?",
+                new Object[]{galleryFiles, Math.max(0L, target.copiedFiles), galleryBytes,
+                        Math.max(0L, target.copiedBytes), nextTaskState,
+                        System.currentTimeMillis(), TASK_ID});
+        return true;
     }
 
     private boolean isGalleryPending(SQLiteDatabase db, long gid) {
@@ -473,6 +501,7 @@ public final class StorageMigrationTaskStore extends SQLiteOpenHelper {
         public int direction;
         public String localUri;
         public String smbProfile;
+        public boolean autoSkipInvalid;
         public int state;
         public long totalGalleries;
         public long completedGalleries;

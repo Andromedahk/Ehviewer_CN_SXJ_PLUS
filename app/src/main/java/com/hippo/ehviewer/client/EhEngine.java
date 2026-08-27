@@ -428,16 +428,17 @@ public class EhEngine {
         Headers headers = null;
         int code = -1;
         try {
-            Response response = call.execute();
-            code = response.code();
-            headers = response.headers();
-            assert response.body() != null;
-            body = response.body().string();
-            String html = EhEventParse.parse(body);
-            if (html != null) {
-                EhApplication.getInstance().showEventPane(html);
+            try (Response response = call.execute()) {
+                code = response.code();
+                headers = response.headers();
+                assert response.body() != null;
+                body = response.body().string();
+                String html = EhEventParse.parse(body);
+                if (html != null) {
+                    EhApplication.getInstance().showEventPane(html);
+                }
+                return GalleryDetailParser.parse(body);
             }
-            return GalleryDetailParser.parse(body);
         } catch (Throwable e) {
             ExceptionUtils.throwIfFatal(e);
             throwException(call, code, headers, body, e);

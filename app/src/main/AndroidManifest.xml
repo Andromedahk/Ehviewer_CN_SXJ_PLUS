@@ -194,6 +194,11 @@
             android:label="@string/local_tag_update_title"
             android:theme="@style/AppTheme.Settings" />
         <activity
+            android:name=".ui.NasIntegrityActivity"
+            android:configChanges="screenSize|uiMode"
+            android:label="@string/nas_integrity_title"
+            android:theme="@style/AppTheme.Settings" />
+        <activity
             android:name=".ui.ExcludedLanguagesActivity"
             android:configChanges="screenSize|uiMode"
             android:label="@string/excluded_languages"
@@ -269,6 +274,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:label="@string/local_tag_update_title" />
+        <service
+            android:name=".integrity.NasIntegrityService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:label="@string/nas_integrity_title" />
 
         <provider
             android:name="com.hippo.content.FileProvider"
