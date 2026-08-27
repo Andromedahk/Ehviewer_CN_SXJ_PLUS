@@ -136,6 +136,7 @@ public final class StorageMigrationService extends Service {
 
     private void runMigration() {
         acquireWakeLock();
+        long activeGalleryGid = 0L;
         try {
             StorageMigrationTaskStore.Task task = store.getTask();
             if (task == null) throw new IOException("Migration task is missing");
@@ -161,7 +162,10 @@ public final class StorageMigrationService extends Service {
                     stopSelf();
                     return;
                 }
+                activeGalleryGid = gallery.gid;
+                store.setCurrentGallery(gallery.gid);
                 migrateGallery(task, gallery, localRoot, nasRoot);
+                activeGalleryGid = 0L;
                 notificationManager.notify(NOTIFICATION_ID, buildNotification(true));
             }
         } catch (PauseRequestedException ignored) {
@@ -175,7 +179,7 @@ public final class StorageMigrationService extends Service {
             if (message == null || message.trim().isEmpty()) {
                 message = error.getClass().getSimpleName();
             }
-            store.setTaskState(StorageMigrationTaskStore.TASK_FAILED, message);
+            store.setTaskFailure(message, activeGalleryGid);
             notificationManager.notify(NOTIFICATION_ID, buildNotification(false));
             stopForeground(false);
             stopSelf();
@@ -451,7 +455,8 @@ public final class StorageMigrationService extends Service {
                         task.copiedFiles * (long) max / task.totalFiles);
             } else {
                 content = getString(R.string.storage_migration_gallery_progress,
-                        task.completedGalleries, task.totalGalleries);
+                        task.completedGalleries + task.skippedGalleries,
+                        task.totalGalleries);
             }
             if (task.state == StorageMigrationTaskStore.TASK_PAUSED) {
                 content = getString(R.string.storage_migration_paused);

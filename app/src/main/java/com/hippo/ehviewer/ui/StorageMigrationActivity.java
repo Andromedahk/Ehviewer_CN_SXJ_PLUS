@@ -56,6 +56,7 @@ public final class StorageMigrationActivity extends EhActivity {
     private Button start;
     private Button pause;
     private Button resume;
+    private Button skip;
     private Button chooseLocal;
     private Button chooseNas;
     private Uri selectedLocalUri;
@@ -90,6 +91,7 @@ public final class StorageMigrationActivity extends EhActivity {
         start = findViewById(R.id.storage_migration_start);
         pause = findViewById(R.id.storage_migration_pause);
         resume = findViewById(R.id.storage_migration_resume);
+        skip = findViewById(R.id.storage_migration_skip);
 
         UniFile configuredLocal = com.hippo.ehviewer.Settings.getDownloadLocation();
         selectedLocalUri = configuredLocal != null ? configuredLocal.getUri() : null;
@@ -111,6 +113,7 @@ public final class StorageMigrationActivity extends EhActivity {
         start.setOnClickListener(view -> confirmStart());
         pause.setOnClickListener(view -> StorageMigrationService.pause(this));
         resume.setOnClickListener(view -> StorageMigrationService.resume(this));
+        skip.setOnClickListener(view -> confirmSkip());
         updateSelectedPaths();
         refreshStatus();
     }
@@ -252,45 +255,81 @@ public final class StorageMigrationActivity extends EhActivity {
         if (task == null) {
             status.setText(R.string.storage_migration_waiting);
             progress.setProgress(0);
-            setButtons(true, false, false);
+            setButtons(true, false, false, false);
             return;
         }
+        long processedGalleries = task.completedGalleries + task.skippedGalleries;
         if (task.totalFiles > 0) {
             progress.setProgress((int) Math.min(1000L,
                     task.copiedFiles * 1000L / task.totalFiles));
         } else if (task.totalGalleries > 0) {
             progress.setProgress((int) Math.min(1000L,
-                    task.completedGalleries * 1000L / task.totalGalleries));
+                    processedGalleries * 1000L / task.totalGalleries));
         } else {
             progress.setProgress(0);
         }
         String base = getString(R.string.storage_migration_detailed_progress,
                 task.completedGalleries, task.totalGalleries,
-                task.copiedFiles, task.totalFiles, task.currentGid,
+                task.skippedGalleries, task.copiedFiles, task.totalFiles, task.currentGid,
                 task.currentFile == null ? "-" : task.currentFile);
         if (task.state == StorageMigrationTaskStore.TASK_PAUSED) {
             base = getString(R.string.storage_migration_paused) + "\n" + base;
-            setButtons(false, false, true);
+            setButtons(false, false, true, false);
         } else if (task.state == StorageMigrationTaskStore.TASK_FAILED) {
             base = getString(R.string.storage_migration_failed_short,
                     task.error == null ? "" : task.error) + "\n" + base;
-            setButtons(true, false, true);
+            setButtons(true, false, true, store.getSkippableFailedGalleryId() > 0L);
         } else if (task.state == StorageMigrationTaskStore.TASK_COMPLETED) {
             base = getString(R.string.storage_migration_completed) + "\n" + base;
-            setButtons(true, false, false);
+            setButtons(true, false, false, false);
         } else {
             // Resume is also visible for RUNNING, so a process-killed foreground service can be
             // reattached without first toggling the persistent task to paused.
-            setButtons(false, true, true);
+            setButtons(false, true, true, false);
         }
         status.setText(base);
     }
 
-    private void setButtons(boolean showStart, boolean showPause, boolean showResume) {
+    private void confirmSkip() {
+        StorageMigrationTaskStore.Task task = store.getTask();
+        long gid = store.getSkippableFailedGalleryId();
+        if (task == null || task.state != StorageMigrationTaskStore.TASK_FAILED || gid <= 0L) {
+            Toast.makeText(this, R.string.storage_migration_skip_unavailable,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        String reason = task.error == null ? "-" : task.error;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.storage_migration_skip)
+                .setMessage(getString(R.string.storage_migration_skip_confirm, gid, reason))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.storage_migration_skip, (dialog, which) -> {
+                    skip.setEnabled(false);
+                    IoThreadPoolExecutor.Companion.getInstance().execute(() -> {
+                        boolean skipped = store.skipCurrentFailedGallery();
+                        runOnUiThread(() -> {
+                            if (skipped) {
+                                StorageMigrationService.resume(this);
+                            } else {
+                                Toast.makeText(this,
+                                        R.string.storage_migration_skip_unavailable,
+                                        Toast.LENGTH_LONG).show();
+                                refreshStatus();
+                            }
+                        });
+                    });
+                })
+                .show();
+    }
+
+    private void setButtons(boolean showStart, boolean showPause, boolean showResume,
+                            boolean showSkip) {
         start.setVisibility(showStart ? View.VISIBLE : View.GONE);
         start.setEnabled(showStart);
         pause.setVisibility(showPause ? View.VISIBLE : View.GONE);
         resume.setVisibility(showResume ? View.VISIBLE : View.GONE);
+        skip.setVisibility(showSkip ? View.VISIBLE : View.GONE);
+        skip.setEnabled(showSkip);
         setEnabledRecursively(directionGroup, showStart);
         chooseLocal.setEnabled(showStart);
         chooseNas.setEnabled(showStart);

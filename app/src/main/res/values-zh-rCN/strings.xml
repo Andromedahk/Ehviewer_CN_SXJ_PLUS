@@ -30,6 +30,9 @@
     <string name="storage_migration_start">开始迁移</string>
     <string name="storage_migration_pause">暂停</string>
     <string name="storage_migration_resume">继续</string>
+    <string name="storage_migration_skip">跳过当前画廊并继续</string>
+    <string name="storage_migration_skip_confirm">本次任务将不再重试画廊 %1$d，也不会继续改动它的文件和当前存储绑定。\n\n失败原因：%2$s</string>
+    <string name="storage_migration_skip_unavailable">当前没有可以跳过的失败画廊</string>
     <string name="storage_migration_waiting">当前没有迁移任务</string>
     <string name="storage_migration_preparing">正在创建持久化迁移任务…</string>
     <string name="storage_migration_paused">迁移已暂停</string>
@@ -49,7 +52,7 @@
     <string name="storage_migration_downloads_active">存在下载任务，请停止下载后继续迁移</string>
     <string name="storage_migration_file_progress">文件：%1$d / %2$d</string>
     <string name="storage_migration_gallery_progress">画廊：%1$d / %2$d</string>
-    <string name="storage_migration_detailed_progress">画廊：%1$d / %2$d\n文件：%3$d / %4$d\n当前画廊：%5$d\n当前文件：%6$s</string>
+    <string name="storage_migration_detailed_progress">已迁移画廊：%1$d / %2$d\n已跳过：%3$d\n文件：%4$d / %5$d\n当前画廊：%6$d\n当前文件：%7$s</string>
     <string name="storage_migration_notification_channel">本地与 NAS 后台文件迁移进度</string>
     <string name="settings_download_source_local">本地存储</string>
     <string name="settings_download_source_smb">SMB NAS</string>
