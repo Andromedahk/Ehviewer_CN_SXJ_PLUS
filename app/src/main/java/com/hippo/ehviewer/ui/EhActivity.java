@@ -32,6 +32,7 @@ import com.hippo.content.ContextLocalWrapper;
 import com.hippo.ehviewer.Analytics;
 import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.Settings;
+import com.hippo.ehviewer.privacy.AntiEmbarrassmentGuard;
 import java.util.Locale;
 
 public abstract class EhActivity extends AppCompatActivity {
@@ -69,6 +70,18 @@ public abstract class EhActivity extends AppCompatActivity {
         }else{
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
+    }
+
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
+        AntiEmbarrassmentGuard.onActivityWindowReady(this);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) AntiEmbarrassmentGuard.onActivityWindowReady(this);
     }
 
     @Override

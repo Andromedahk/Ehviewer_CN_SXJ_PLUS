@@ -62,6 +62,16 @@ public final class AntiEmbarrassmentGuard implements Application.ActivityLifecyc
         instance.registerScreenReceiver();
     }
 
+    /**
+     * Called after an EhActivity has completed resume or regained window focus. A Dialog created
+     * from ActivityLifecycleCallbacks alone can be queued before the Activity window is ready on
+     * some Android builds, leaving the underlying page visible until the next input event.
+     */
+    public static void onActivityWindowReady(@NonNull Activity activity) {
+        AntiEmbarrassmentGuard guard = instance;
+        if (guard != null) guard.handleActivityWindowReady(activity);
+    }
+
     /** Applies the privacy flag immediately while a preference change is still pending. */
     public static void applySecureFlag(@NonNull Activity activity, boolean antiModeEnabled) {
         boolean secure = antiModeEnabled || Settings.getEnabledSecurity();
@@ -221,10 +231,28 @@ public final class AntiEmbarrassmentGuard implements Application.ActivityLifecyc
     }
 
     private void showPromptForResumedActivity() {
-        mainHandler.post(() -> {
-            Activity activity = resumedActivity.get();
-            if (activity != null) showPrompt(activity);
+        Activity activity = resumedActivity.get();
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+
+        View decorView = activity.getWindow().getDecorView();
+        if (!decorView.hasWindowFocus()) return;
+        // Waiting for the next frame (rather than the next user input) makes the guard window part
+        // of the first frame drawn after unlock.
+        decorView.postOnAnimation(() -> {
+            Activity current = resumedActivity.get();
+            if (current == activity && decorView.hasWindowFocus()) showPrompt(activity);
         });
+    }
+
+    private void handleActivityWindowReady(@NonNull Activity activity) {
+        if (!Settings.getAntiEmbarrassmentMode()) {
+            clearPendingUnlock();
+            return;
+        }
+        Activity current = resumedActivity.get();
+        if (current != activity) return;
+        if (lockedFromForeground && isDeviceUnlocked()) promptPending = true;
+        if (promptPending) showPromptForResumedActivity();
     }
 
     private void markUnlockPending() {
