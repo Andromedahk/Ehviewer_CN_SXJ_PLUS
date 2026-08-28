@@ -717,7 +717,20 @@ public class Settings {
         return getBoolean(KEY_SEC_SECURITY, VALUE_SEC_SECURITY);
     }
     public static void putEnabledSecurity(boolean value) {
-        putBoolean(KEY_READING_FULLSCREEN, value);
+        putBoolean(KEY_SEC_SECURITY, value);
+    }
+
+    public static final String KEY_LOCAL_MODE = "local_mode";
+    public static final String KEY_ANTI_EMBARRASSMENT_MODE = "anti_embarrassment_mode";
+
+    /** Open the completed-downloads page after the normal sign-in/security gates. */
+    public static boolean getLocalMode() {
+        return getBoolean(KEY_LOCAL_MODE, false);
+    }
+
+    /** Require an explicit acknowledgement when the device unlocks back into EhViewer. */
+    public static boolean getAntiEmbarrassmentMode() {
+        return getBoolean(KEY_ANTI_EMBARRASSMENT_MODE, false);
     }
 
     /********************

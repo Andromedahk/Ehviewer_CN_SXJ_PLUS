@@ -37,8 +37,10 @@ import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.download.NasDeletionJobService;
 import com.hippo.ehviewer.download.NasDeletionTaskStore;
+import com.hippo.ehviewer.privacy.AntiEmbarrassmentGuard;
 import com.hippo.ehviewer.spider.SpiderDen;
 import com.hippo.ehviewer.ui.NasIntegrityActivity;
+import com.hippo.ehviewer.ui.GalleryArchiveActivity;
 import com.hippo.ehviewer.ui.StorageMigrationActivity;
 import com.hippo.ehviewer.ui.wifi.WiFiClientActivity;
 import com.hippo.ehviewer.ui.wifi.WiFiServerActivity;
@@ -67,6 +69,7 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
     private static final String KEY_STORAGE_MIGRATION = "storage_migration";
     private static final String KEY_NAS_INTEGRITY = "nas_integrity";
     private static final String KEY_NAS_DELETION_QUEUE = "nas_deletion_queue";
+    private static final String KEY_GALLERY_ARCHIVE = "gallery_archive";
 
     private final DbSyncHandle dbSyncHandle = new DbSyncHandle(Looper.getMainLooper());
 
@@ -88,6 +91,9 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
         Preference storageMigration = findPreference(KEY_STORAGE_MIGRATION);
         Preference nasIntegrity = findPreference(KEY_NAS_INTEGRITY);
         nasDeletionQueue = findPreference(KEY_NAS_DELETION_QUEUE);
+        Preference galleryArchive = findPreference(KEY_GALLERY_ARCHIVE);
+        Preference antiEmbarrassment = findPreference(
+                com.hippo.ehviewer.Settings.KEY_ANTI_EMBARRASSMENT_MODE);
 
         dumpLogcat.setOnPreferenceClickListener(this);
         clearMemoryCache.setOnPreferenceClickListener(this);
@@ -97,9 +103,11 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
         storageMigration.setOnPreferenceClickListener(this);
         nasIntegrity.setOnPreferenceClickListener(this);
         nasDeletionQueue.setOnPreferenceClickListener(this);
+        galleryArchive.setOnPreferenceClickListener(this);
 
         appLanguage.setOnPreferenceChangeListener(this);
         readCacheSize.setOnPreferenceChangeListener(this);
+        antiEmbarrassment.setOnPreferenceChangeListener(this);
     }
 
     @Override
@@ -129,6 +137,9 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
                 return true;
             case KEY_NAS_INTEGRITY:
                 startActivity(new Intent(requireContext(), NasIntegrityActivity.class));
+                return true;
+            case KEY_GALLERY_ARCHIVE:
+                startActivity(new Intent(requireContext(), GalleryArchiveActivity.class));
                 return true;
             case KEY_NAS_DELETION_QUEUE: {
                 int pending = NasDeletionTaskStore.get(requireContext()).count();
@@ -242,6 +253,15 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
             } catch (NumberFormatException e) {
                 return false;
             }
+        }
+        if (com.hippo.ehviewer.Settings.KEY_ANTI_EMBARRASSMENT_MODE.equals(key)) {
+            boolean enabled = Boolean.TRUE.equals(newValue);
+            Activity activity = getActivity();
+            if (activity != null) {
+                // The preference is persisted after this callback, so pass the pending value.
+                AntiEmbarrassmentGuard.applySecureFlag(activity, enabled);
+            }
+            return true;
         }
         return false;
     }

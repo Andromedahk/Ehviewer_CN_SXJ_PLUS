@@ -125,6 +125,32 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory
+        android:key="local_enhancements"
+        android:title="@string/settings_advanced_local_enhancements">
+
+        <Preference
+            android:key="gallery_archive"
+            android:summary="@string/gallery_archive_summary"
+            android:title="@string/gallery_archive_title"
+            app:iconSpaceReserved="false" />
+
+        <com.hippo.preference.SwitchPreference
+            android:defaultValue="false"
+            android:key="local_mode"
+            android:summary="@string/local_mode_summary"
+            android:title="@string/local_mode_title"
+            app:iconSpaceReserved="false" />
+
+        <com.hippo.preference.SwitchPreference
+            android:defaultValue="false"
+            android:key="anti_embarrassment_mode"
+            android:summary="@string/anti_embarrassment_mode_summary"
+            android:title="@string/anti_embarrassment_mode_title"
+            app:iconSpaceReserved="false" />
+
+    </PreferenceCategory>
+
     <!--    <com.hippo.preference.SwitchPreference-->
     <!--        android:defaultValue="false"-->
     <!--        android:key="url_replace"-->

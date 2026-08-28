@@ -55,6 +55,7 @@ import com.hippo.ehviewer.client.data.userTag.UserTagList;
 import com.hippo.ehviewer.download.ArchiverDownloadCompleter;
 import com.hippo.ehviewer.download.DownloadManager;
 import com.hippo.ehviewer.download.NasDeletionJobService;
+import com.hippo.ehviewer.privacy.AntiEmbarrassmentGuard;
 import com.hippo.ehviewer.spider.SpiderDen;
 import com.hippo.ehviewer.smb.SmbStorage;
 import com.hippo.ehviewer.ui.CommonOperations;
@@ -179,6 +180,7 @@ public class EhApplication extends RecordingApplication {
         GetText.initialize(this);
         StatusCodeException.initialize(this);
         Settings.initialize(this);
+        AntiEmbarrassmentGuard.initialize(this);
         SmbStorage.initialize(this);
         UniFile.addUriHandler(SmbStorage.uriHandler());
         ArchiverDownloadCompleter.resumePendingDownloads(this);

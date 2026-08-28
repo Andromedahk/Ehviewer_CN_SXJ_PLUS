@@ -226,6 +226,8 @@ public final class MainActivity extends StageActivity
             return new Announcer(SignInScene.class);
         } else if (Settings.getSelectSite()) {
             return new Announcer(SelectSiteScene.class);
+        } else if (Settings.getLocalMode()) {
+            return new Announcer(DownloadsScene.class);
         } else {
             Bundle args = new Bundle();
             args.putString(GalleryListScene.KEY_ACTION, Settings.getLaunchPageGalleryListSceneAction());

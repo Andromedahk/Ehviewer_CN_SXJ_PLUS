@@ -200,6 +200,11 @@
             android:label="@string/nas_integrity_title"
             android:theme="@style/AppTheme.Settings" />
         <activity
+            android:name=".ui.GalleryArchiveActivity"
+            android:configChanges="screenSize|uiMode"
+            android:label="@string/gallery_archive_title"
+            android:theme="@style/AppTheme.Settings" />
+        <activity
             android:name=".ui.ExcludedLanguagesActivity"
             android:configChanges="screenSize|uiMode"
             android:label="@string/excluded_languages"
@@ -280,6 +285,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:label="@string/nas_integrity_title" />
+        <service
+            android:name=".archive.GalleryArchiveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:label="@string/gallery_archive_title" />
         <service
             android:name=".download.NasDeletionJobService"
             android:exported="false"

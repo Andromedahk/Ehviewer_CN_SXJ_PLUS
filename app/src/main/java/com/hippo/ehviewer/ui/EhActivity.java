@@ -63,7 +63,7 @@ public abstract class EhActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if(Settings.getEnabledSecurity()){
+        if(Settings.getEnabledSecurity() || Settings.getAntiEmbarrassmentMode()){
             getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
                     WindowManager.LayoutParams.FLAG_SECURE);
         }else{
