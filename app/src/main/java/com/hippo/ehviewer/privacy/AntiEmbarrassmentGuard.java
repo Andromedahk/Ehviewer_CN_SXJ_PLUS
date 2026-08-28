@@ -3,6 +3,7 @@ package com.hippo.ehviewer.privacy;
 import android.app.Activity;
 import android.app.Application;
 import android.app.Dialog;
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -43,6 +44,7 @@ public final class AntiEmbarrassmentGuard implements Application.ActivityLifecyc
     private final Application application;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final PowerManager powerManager;
+    private final KeyguardManager keyguardManager;
     private WeakReference<Activity> resumedActivity = new WeakReference<>(null);
     private WeakReference<Dialog> activeDialog = new WeakReference<>(null);
     private boolean lockedFromForeground;
@@ -50,6 +52,8 @@ public final class AntiEmbarrassmentGuard implements Application.ActivityLifecyc
     private boolean dialogVisible;
     private boolean closeConfirmationVisible;
     private long lastPausedAt;
+    private long unlockAttempt;
+    private int startedActivityCount;
 
     public static synchronized void initialize(@NonNull Application application) {
         if (instance != null) return;
@@ -76,11 +80,14 @@ public final class AntiEmbarrassmentGuard implements Application.ActivityLifecyc
     private AntiEmbarrassmentGuard(Application application) {
         this.application = application;
         powerManager = (PowerManager) application.getSystemService(Context.POWER_SERVICE);
+        keyguardManager = (KeyguardManager) application.getSystemService(
+                Context.KEYGUARD_SERVICE);
     }
 
     private void registerScreenReceiver() {
         IntentFilter filter = new IntentFilter();
         filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(Intent.ACTION_USER_PRESENT);
         BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override
@@ -92,26 +99,20 @@ public final class AntiEmbarrassmentGuard implements Application.ActivityLifecyc
                 }
                 String action = intent.getAction();
                 if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                    // onActivityPaused may be delivered just before ACTION_SCREEN_OFF. It records
-                    // the same condition by checking PowerManager, so never overwrite true here.
-                    if (resumedActivity.get() != null
+                    // Lifecycle callbacks and the screen broadcast are ordered differently by
+                    // different Android builds. A started Activity plus the recent-pause fallback
+                    // covers both orderings without arming the guard for a normal app switch.
+                    if (startedActivityCount > 0 || resumedActivity.get() != null
                             || SystemClock.elapsedRealtime() - lastPausedAt <= 2000L) {
                         lockedFromForeground = true;
+                        promptPending = false;
                     }
+                } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                    // Devices without a secure keyguard do not always emit USER_PRESENT.
+                    if (lockedFromForeground && isDeviceUnlocked()) markUnlockPending();
                 } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
                     if (!lockedFromForeground) return;
-                    lockedFromForeground = false;
-                    promptPending = true;
-                    mainHandler.postDelayed(() -> {
-                        Activity activity = resumedActivity.get();
-                        if (activity != null) {
-                            showPrompt(activity);
-                        } else {
-                            // The unlock did not return to EhViewer; do not surprise the user on
-                            // a later, unrelated app launch.
-                            promptPending = false;
-                        }
-                    }, 1000L);
+                    markUnlockPending();
                 }
             }
         };
@@ -131,7 +132,18 @@ public final class AntiEmbarrassmentGuard implements Application.ActivityLifecyc
     public void onActivityResumed(@NonNull Activity activity) {
         resumedActivity = new WeakReference<>(activity);
         applySecureFlag(activity, Settings.getAntiEmbarrassmentMode());
-        if (promptPending) mainHandler.post(() -> showPrompt(activity));
+        if (!Settings.getAntiEmbarrassmentMode()) {
+            clearPendingUnlock();
+            return;
+        }
+
+        // Some devices delay or omit ACTION_USER_PRESENT for runtime receivers. An Activity can
+        // only resume above the dismissed keyguard, so use its lifecycle as the authoritative
+        // fallback and verify that the screen is interactive and the keyguard is gone.
+        if (lockedFromForeground && isDeviceUnlocked()) {
+            promptPending = true;
+        }
+        if (promptPending) showPromptForResumedActivity();
     }
 
     @Override
@@ -142,6 +154,17 @@ public final class AntiEmbarrassmentGuard implements Application.ActivityLifecyc
             lockedFromForeground = true;
         }
         if (resumedActivity.get() == activity) resumedActivity.clear();
+
+        // On some OEM builds onActivityPaused arrives just before PowerManager changes state and
+        // before ACTION_SCREEN_OFF. Re-check once after the transition has settled.
+        long pausedAt = lastPausedAt;
+        mainHandler.postDelayed(() -> {
+            if (Settings.getAntiEmbarrassmentMode() && lastPausedAt == pausedAt
+                    && resumedActivity.get() == null && powerManager != null
+                    && !powerManager.isInteractive()) {
+                lockedFromForeground = true;
+            }
+        }, 750L);
     }
 
     @Override
@@ -162,6 +185,8 @@ public final class AntiEmbarrassmentGuard implements Application.ActivityLifecyc
             return;
         }
         promptPending = false;
+        lockedFromForeground = false;
+        unlockAttempt++;
         dialogVisible = true;
 
         Dialog dialog = new Dialog(activity);
@@ -187,6 +212,38 @@ public final class AntiEmbarrassmentGuard implements Application.ActivityLifecyc
                             | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                             | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
         }
+    }
+
+    private boolean isDeviceUnlocked() {
+        boolean interactive = powerManager == null || powerManager.isInteractive();
+        boolean keyguardDismissed = keyguardManager == null || !keyguardManager.isKeyguardLocked();
+        return interactive && keyguardDismissed;
+    }
+
+    private void showPromptForResumedActivity() {
+        mainHandler.post(() -> {
+            Activity activity = resumedActivity.get();
+            if (activity != null) showPrompt(activity);
+        });
+    }
+
+    private void markUnlockPending() {
+        promptPending = true;
+        long attempt = ++unlockAttempt;
+        showPromptForResumedActivity();
+        // If unlocking opened another app, discard this request. Thirty seconds is deliberately
+        // generous for devices that restore the Activity slowly.
+        mainHandler.postDelayed(() -> {
+            if (attempt == unlockAttempt && resumedActivity.get() == null) {
+                clearPendingUnlock();
+            }
+        }, 30000L);
+    }
+
+    private void clearPendingUnlock() {
+        lockedFromForeground = false;
+        promptPending = false;
+        unlockAttempt++;
     }
 
     private View createDialogView(@NonNull Activity activity, @NonNull Dialog dialog) {
@@ -258,8 +315,15 @@ public final class AntiEmbarrassmentGuard implements Application.ActivityLifecyc
         confirmation.show();
     }
 
-    @Override public void onActivityStarted(@NonNull Activity activity) {}
-    @Override public void onActivityStopped(@NonNull Activity activity) {}
+    @Override
+    public void onActivityStarted(@NonNull Activity activity) {
+        startedActivityCount++;
+    }
+
+    @Override
+    public void onActivityStopped(@NonNull Activity activity) {
+        if (startedActivityCount > 0) startedActivityCount--;
+    }
     @Override public void onActivitySaveInstanceState(@NonNull Activity activity,
                                                        @NonNull Bundle state) {}
 }

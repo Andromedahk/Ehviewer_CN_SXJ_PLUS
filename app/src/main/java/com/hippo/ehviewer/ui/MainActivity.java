@@ -129,6 +129,8 @@ import okhttp3.HttpUrl;
 public final class MainActivity extends StageActivity
         implements NavigationView.OnNavigationItemSelectedListener, ImageChangeCallBack, DrawerLayout.DrawerListener {
 
+    public static final String KEY_LAUNCHER_ENTRY = "main_activity_launcher_entry";
+
     private static final int PERMISSION_REQUEST_WRITE_EXTERNAL_STORAGE = 0;
 
     private static final int REQUEST_CODE_SETTINGS = 0;
@@ -232,6 +234,21 @@ public final class MainActivity extends StageActivity
             Bundle args = new Bundle();
             args.putString(GalleryListScene.KEY_ACTION, Settings.getLaunchPageGalleryListSceneAction());
             return new Announcer(GalleryListScene.class).setArgs(args);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        boolean launcherEntry = intent != null
+                && intent.getBooleanExtra(KEY_LAUNCHER_ENTRY, false);
+        super.onNewIntent(intent);
+
+        // MainActivity is singleTask. Opening the launcher icon while it already exists does not
+        // call getLaunchAnnouncer(), so explicitly re-apply local-mode routing after the normal
+        // intent handling. getLaunchAnnouncer() keeps all security/sign-in gates ahead of the
+        // Downloads page.
+        if (launcherEntry && Settings.getLocalMode()) {
+            startSceneFirstly(getLaunchAnnouncer());
         }
     }
 

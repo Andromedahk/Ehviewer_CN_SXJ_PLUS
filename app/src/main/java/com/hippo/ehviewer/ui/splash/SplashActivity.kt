@@ -42,6 +42,10 @@ class SplashActivity : EhActivity() {
                 val restart = intentIn.getBooleanExtra(KEY_RESTART, false)
                 //跳转至 MainActivity
                 val intent = Intent(this@SplashActivity, MainActivity::class.java)
+                // MainActivity uses ACTION_MAIN for its normal launch routing. Keep an explicit
+                // marker as well because MainActivity is singleTask and may already exist.
+                intent.action = Intent.ACTION_MAIN
+                intent.putExtra(MainActivity.KEY_LAUNCHER_ENTRY, true)
                 if (restart) {
                     intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                     intent.putExtra(KEY_RESTART, true)
