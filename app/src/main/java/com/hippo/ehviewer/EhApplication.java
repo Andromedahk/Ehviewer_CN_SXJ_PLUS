@@ -54,6 +54,7 @@ import com.hippo.ehviewer.client.data.GalleryDetail;
 import com.hippo.ehviewer.client.data.userTag.UserTagList;
 import com.hippo.ehviewer.download.ArchiverDownloadCompleter;
 import com.hippo.ehviewer.download.DownloadManager;
+import com.hippo.ehviewer.download.NasDeletionJobService;
 import com.hippo.ehviewer.spider.SpiderDen;
 import com.hippo.ehviewer.smb.SmbStorage;
 import com.hippo.ehviewer.ui.CommonOperations;
@@ -186,6 +187,7 @@ public class EhApplication extends RecordingApplication {
         AppConfig.initialize(this);
         SpiderDen.initialize(this);
         EhDB.initialize(this);
+        NasDeletionJobService.scheduleIfNeeded(this);
         EhEngine.initialize();
         BitmapUtils.initialize(this);
 //        Image1.initialize(this);

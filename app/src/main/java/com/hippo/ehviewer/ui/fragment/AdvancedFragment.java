@@ -35,7 +35,11 @@ import com.hippo.ehviewer.AppConfig;
 import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.R;
+import com.hippo.ehviewer.download.NasDeletionJobService;
+import com.hippo.ehviewer.download.NasDeletionTaskStore;
 import com.hippo.ehviewer.spider.SpiderDen;
+import com.hippo.ehviewer.ui.NasIntegrityActivity;
+import com.hippo.ehviewer.ui.StorageMigrationActivity;
 import com.hippo.ehviewer.ui.wifi.WiFiClientActivity;
 import com.hippo.ehviewer.ui.wifi.WiFiServerActivity;
 import com.hippo.ehviewer.widget.ProgressHelper;
@@ -60,10 +64,14 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
     private static final String KEY_IMPORT_DATA = "import_data";
     private static final String KEY_WIFI_SERVER = "wifi_server";
     private static final String KEY_WIFI_CLIENT = "wifi_client";
+    private static final String KEY_STORAGE_MIGRATION = "storage_migration";
+    private static final String KEY_NAS_INTEGRITY = "nas_integrity";
+    private static final String KEY_NAS_DELETION_QUEUE = "nas_deletion_queue";
 
     private final DbSyncHandle dbSyncHandle = new DbSyncHandle(Looper.getMainLooper());
 
     private Context context;
+    private Preference nasDeletionQueue;
 
     @Override
     public void onCreatePreferences(@Nullable Bundle savedInstanceState, @Nullable String rootKey) {
@@ -77,12 +85,18 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
         Preference importData = findPreference(KEY_IMPORT_DATA);
         Preference socketData = findPreference(KEY_WIFI_SERVER);
         Preference clientData = findPreference(KEY_WIFI_CLIENT);
+        Preference storageMigration = findPreference(KEY_STORAGE_MIGRATION);
+        Preference nasIntegrity = findPreference(KEY_NAS_INTEGRITY);
+        nasDeletionQueue = findPreference(KEY_NAS_DELETION_QUEUE);
 
         dumpLogcat.setOnPreferenceClickListener(this);
         clearMemoryCache.setOnPreferenceClickListener(this);
         importData.setOnPreferenceClickListener(this);
         socketData.setOnPreferenceClickListener(this);
         clientData.setOnPreferenceClickListener(this);
+        storageMigration.setOnPreferenceClickListener(this);
+        nasIntegrity.setOnPreferenceClickListener(this);
+        nasDeletionQueue.setOnPreferenceClickListener(this);
 
         appLanguage.setOnPreferenceChangeListener(this);
         readCacheSize.setOnPreferenceChangeListener(this);
@@ -91,6 +105,7 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
     @Override
     public void onResume() {
         super.onResume();
+        updateNasDeletionQueueSummary();
     }
 
     @Override
@@ -109,9 +124,33 @@ public class AdvancedFragment extends BasePreferenceFragmentCompat
                 return gotoWiFiServerActivity();
             case KEY_WIFI_CLIENT:
                 return gotoWiFiClientActivity();
+            case KEY_STORAGE_MIGRATION:
+                startActivity(new Intent(requireContext(), StorageMigrationActivity.class));
+                return true;
+            case KEY_NAS_INTEGRITY:
+                startActivity(new Intent(requireContext(), NasIntegrityActivity.class));
+                return true;
+            case KEY_NAS_DELETION_QUEUE: {
+                int pending = NasDeletionTaskStore.get(requireContext()).count();
+                if (pending > 0) NasDeletionJobService.retryNow(requireContext());
+                updateNasDeletionQueueSummary();
+                Toast.makeText(requireContext(), pending > 0
+                                ? R.string.nas_deletion_retry_scheduled
+                                : R.string.nas_deletion_queue_empty,
+                        Toast.LENGTH_SHORT).show();
+                return true;
+            }
             default:
                 return false;
         }
+    }
+
+    private void updateNasDeletionQueueSummary() {
+        if (nasDeletionQueue == null || context == null) return;
+        int count = NasDeletionTaskStore.get(context).count();
+        nasDeletionQueue.setSummary(count == 0
+                ? getString(R.string.nas_deletion_queue_empty)
+                : getString(R.string.nas_deletion_queue_pending, count));
     }
 
     private boolean gotoWiFiClientActivity() {

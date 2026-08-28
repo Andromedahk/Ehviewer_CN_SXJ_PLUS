@@ -239,13 +239,15 @@ public final class SpiderDen {
         return sourceRoot != null ? sourceRoot.subFile(dirname) : null;
     }
 
-    /** Removes stale SMB source/staging state while preserving local thumbnails and TAG files. */
+    /** Clears local SMB staging state after the remote source was safely moved out of the way. */
     public static boolean resetSmbSourceForRedownload(@NonNull Context context,
                                                        @NonNull GalleryInfo galleryInfo) {
         if (!Settings.SOURCE_STORAGE_SMB.equals(
                 EhDB.getDownloadStorageType(galleryInfo.gid))) return false;
         UniFile sourceDir = getExistingGallerySourceDir(galleryInfo);
-        if (sourceDir != null && sourceDir.isDirectory() && !sourceDir.delete()) return false;
+        // Never permanently delete NAS originals here. The integrity repair flow must first move
+        // them into DEL; if they are still present, abort instead of risking an irreversible loss.
+        if (sourceDir != null && sourceDir.isDirectory()) return false;
 
         UniFile metadataDir = getExistingGalleryMetadataDir(galleryInfo);
         if (metadataDir != null && metadataDir.isDirectory()) {

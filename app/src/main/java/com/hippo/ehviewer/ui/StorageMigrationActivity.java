@@ -60,7 +60,6 @@ public final class StorageMigrationActivity extends EhActivity {
     private Button skip;
     private Button chooseLocal;
     private Button chooseNas;
-    private Button openIntegrity;
     private CheckBox autoSkipInvalid;
     private Uri selectedLocalUri;
     @Nullable private String selectedSmbProfile;
@@ -96,7 +95,6 @@ public final class StorageMigrationActivity extends EhActivity {
         resume = findViewById(R.id.storage_migration_resume);
         skip = findViewById(R.id.storage_migration_skip);
         autoSkipInvalid = findViewById(R.id.storage_migration_auto_skip_invalid);
-        openIntegrity = findViewById(R.id.storage_migration_open_integrity);
 
         UniFile configuredLocal = com.hippo.ehviewer.Settings.getDownloadLocation();
         selectedLocalUri = configuredLocal != null ? configuredLocal.getUri() : null;
@@ -120,13 +118,6 @@ public final class StorageMigrationActivity extends EhActivity {
         pause.setOnClickListener(view -> StorageMigrationService.pause(this));
         resume.setOnClickListener(view -> StorageMigrationService.resume(this));
         skip.setOnClickListener(view -> confirmSkip());
-        openIntegrity.setOnClickListener(view -> {
-            Intent intent = new Intent(this, NasIntegrityActivity.class);
-            if (selectedSmbProfile != null) {
-                intent.putExtra(NasIntegrityActivity.EXTRA_PROFILE_ID, selectedSmbProfile);
-            }
-            startActivity(intent);
-        });
         updateSelectedPaths();
         refreshStatus();
     }
@@ -349,7 +340,6 @@ public final class StorageMigrationActivity extends EhActivity {
         chooseLocal.setEnabled(showStart);
         chooseNas.setEnabled(showStart);
         autoSkipInvalid.setEnabled(showStart);
-        openIntegrity.setEnabled(!showPause);
     }
 
     private static void setEnabledRecursively(View view, boolean enabled) {

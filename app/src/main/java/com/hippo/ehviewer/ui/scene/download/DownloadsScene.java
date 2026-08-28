@@ -16,8 +16,6 @@
 
 package com.hippo.ehviewer.ui.scene.download;
 
-import static com.hippo.ehviewer.spider.SpiderDen.getExistingGalleryMetadataDir;
-import static com.hippo.ehviewer.spider.SpiderDen.getExistingGallerySourceDir;
 import static com.hippo.ehviewer.spider.SpiderInfo.getSpiderInfo;
 import static com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter.DRAG_ENABLE;
 import static com.hippo.util.FileUtils.getFileName;
@@ -34,7 +32,6 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.NinePatchDrawable;
 import android.net.Uri;
-import android.os.AsyncTask;
 import android.os.Bundle;
 import android.text.InputType;
 import android.util.Log;
@@ -91,6 +88,7 @@ import com.hippo.ehviewer.client.EhUtils;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.dao.DownloadInfo;
 import com.hippo.ehviewer.dao.DownloadLabel;
+import com.hippo.ehviewer.download.GalleryFileCleanup;
 import com.hippo.ehviewer.download.DownloadManager;
 import com.hippo.ehviewer.download.DownloadService;
 import com.hippo.ehviewer.event.SomethingNeedRefresh;
@@ -101,7 +99,6 @@ import com.hippo.ehviewer.tag.LocalGalleryTagStore;
 import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.LocalTagUpdateActivity;
 import com.hippo.ehviewer.ui.MainActivity;
-import com.hippo.ehviewer.ui.NasIntegrityActivity;
 import com.hippo.ehviewer.ui.annotation.ViewLifeCircle;
 import com.hippo.ehviewer.ui.scene.ToolbarScene;
 import com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter;
@@ -113,9 +110,7 @@ import com.hippo.lib.yorozuya.ObjectUtils;
 import com.hippo.lib.yorozuya.ViewUtils;
 import com.hippo.lib.yorozuya.collect.LongList;
 import com.hippo.ripple.Ripple;
-import com.hippo.unifile.UniFile;
 import com.hippo.util.DrawableManager;
-import com.hippo.util.IoThreadPoolExecutor;
 import com.hippo.view.ViewTransition;
 import com.hippo.widget.FabLayout;
 import com.hippo.widget.ProgressView;
@@ -817,12 +812,6 @@ public class DownloadsScene extends ToolbarScene
                 startActivity(new Intent(context, LocalTagUpdateActivity.class));
                 return true;
             }
-            case R.id.check_nas_integrity: {
-                Context context = getEHContext();
-                if (context == null) return false;
-                startActivity(new Intent(context, NasIntegrityActivity.class));
-                return true;
-            }
             case R.id.all:
             case R.id.sort_by_default:
             case R.id.download_done:
@@ -1475,31 +1464,7 @@ public class DownloadsScene extends ToolbarScene
 
 
     private static void deleteGalleryFilesAsync(List<? extends GalleryInfo> galleryInfoList) {
-        new AsyncTask<List<? extends GalleryInfo>, Void, Void>() {
-            @Override
-            protected Void doInBackground(List<? extends GalleryInfo>... params) {
-                for (GalleryInfo info : params[0]) {
-                    // Resolve both paths before dropping the per-gallery backend binding.
-                    UniFile metadataDir = getExistingGalleryMetadataDir(info);
-                    UniFile sourceDir = getExistingGallerySourceDir(info);
-                    if (sourceDir == null && Settings.SOURCE_STORAGE_SMB.equals(
-                            EhDB.getDownloadStorageType(info.gid))) {
-                        continue;
-                    }
-                    if (sourceDir != null && (metadataDir == null ||
-                            !sourceDir.getUri().equals(metadataDir.getUri()))) {
-                        // Preserve the local manifest and DB binding when NAS cleanup fails.
-                        // "Clean redundancy" can then retry after the NAS is reachable again.
-                        if (!sourceDir.delete()) continue;
-                    }
-                    if (metadataDir != null) {
-                        metadataDir.delete();
-                    }
-                    EhDB.removeDownloadDirname(info.gid);
-                }
-                return null;
-            }
-        }.executeOnExecutor(IoThreadPoolExecutor.Companion.getInstance(), galleryInfoList);
+        GalleryFileCleanup.deleteFilesAsync(EhApplication.getInstance(), galleryInfoList);
     }
 
     @Override

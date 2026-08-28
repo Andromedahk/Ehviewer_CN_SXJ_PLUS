@@ -90,13 +90,6 @@
             android:checked="true"
             android:text="@string/storage_migration_auto_skip_invalid" />
 
-        <Button
-            android:id="@+id/storage_migration_open_integrity"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/nas_integrity_open" />
-
         <ProgressBar
             android:id="@+id/storage_migration_progress"
             style="?android:attr/progressBarStyleHorizontal"

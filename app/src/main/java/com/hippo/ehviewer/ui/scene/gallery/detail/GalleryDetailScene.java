@@ -57,6 +57,7 @@ import androidx.fragment.app.FragmentTransaction;
 import androidx.transition.TransitionInflater;
 
 import com.hippo.android.resource.AttrResources;
+import com.hippo.app.CheckBoxDialogBuilder;
 import com.hippo.beerbelly.BeerBelly;
 import com.hippo.drawable.RoundSideRectDrawable;
 import com.hippo.drawerlayout.DrawerLayout;
@@ -86,6 +87,7 @@ import com.hippo.ehviewer.client.exception.NoHAtHClientException;
 import com.hippo.ehviewer.client.parser.RateGalleryParser;
 import com.hippo.ehviewer.dao.DownloadInfo;
 import com.hippo.ehviewer.dao.Filter;
+import com.hippo.ehviewer.download.GalleryFileCleanup;
 import com.hippo.ehviewer.spider.SpiderQueen;
 import com.hippo.ehviewer.ui.CommonOperations;
 import com.hippo.ehviewer.ui.GalleryActivity;
@@ -138,6 +140,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -1721,10 +1724,21 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             if (EhApplication.getDownloadManager(mContext).getDownloadState(galleryInfo.gid) == DownloadInfo.STATE_INVALID) {
                 CommonOperations.startDownload(activity, galleryInfo, false);
             } else {
-                new AlertDialog.Builder(mContext)
-                        .setTitle(R.string.download_remove_dialog_title)
-                        .setMessage(getString(R.string.download_remove_dialog_message, galleryInfo.title))
-                        .setPositiveButton(android.R.string.ok, (dialog1, which1) -> EhApplication.getDownloadManager(mContext).deleteDownload(galleryInfo.gid))
+                CheckBoxDialogBuilder builder = new CheckBoxDialogBuilder(mContext,
+                        getString(R.string.download_remove_dialog_message, galleryInfo.title),
+                        getString(R.string.download_remove_dialog_check_text),
+                        Settings.getRemoveImageFiles());
+                builder.setTitle(R.string.download_remove_dialog_title)
+                        .setPositiveButton(android.R.string.ok, (dialog1, which1) -> {
+                            boolean deleteFiles = builder.isChecked();
+                            Settings.putRemoveImageFiles(deleteFiles);
+                            EhApplication.getDownloadManager(mContext)
+                                    .deleteDownload(galleryInfo.gid);
+                            if (deleteFiles) {
+                                GalleryFileCleanup.deleteFilesAsync(mContext,
+                                        Collections.singletonList(galleryInfo));
+                            }
+                        })
                         .show();
             }
         }

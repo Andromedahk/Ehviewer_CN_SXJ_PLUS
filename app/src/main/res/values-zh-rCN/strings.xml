@@ -28,8 +28,8 @@
     <string name="storage_migration_not_selected">尚未选择</string>
     <string name="storage_migration_safety_note">只迁移已完成的画廊。每个画廊会先复制并校验，随后原子切换数据库存储绑定，最后才删除源文件。画廊正在阅读或存在下载任务时会安全停止迁移。</string>
     <string name="storage_migration_auto_skip_invalid">自动跳过源文件夹缺失或没有原图的画廊</string>
-    <string name="nas_integrity_open">检测 NAS 完整性</string>
     <string name="nas_integrity_title">NAS 画廊完整性检测</string>
+    <string name="nas_integrity_settings_summary">对照本地下载元数据检测 NAS 画廊数量、名称和原图数量</string>
     <string name="nas_integrity_profile">需要检测的 NAS 目录</string>
     <string name="nas_integrity_choose_profile">选择/配置 NAS</string>
     <string name="nas_integrity_start">开始检测</string>
@@ -45,16 +45,16 @@
     <string name="nas_integrity_cancelled">完整性检测已停止，已保留部分结果</string>
     <string name="nas_integrity_clean">检测完成：NAS 与本地元数据一致</string>
     <string name="nas_integrity_completed">检测完成，请逐项处理下列问题</string>
-    <string name="nas_integrity_repair_note">所有修复都需要手动选择。“从 EH 重新下载”会先验证画廊可访问，再清理现有原图；如果 EH 提示画廊已移除或不可访问，将保留原文件并显示“跳过”。</string>
+    <string name="nas_integrity_repair_note">所有修复都需要手动选择。NAS 删除只会将目录移入 DEL，留待用户手动清理。“从 EH 重新下载”会先验证画廊可访问；不可访问时保留原文件并显示“跳过”。</string>
     <string name="nas_integrity_delete">删除画廊</string>
     <string name="nas_integrity_redownload">从 EH 重新下载</string>
     <string name="nas_integrity_skip">跳过</string>
-    <string name="nas_integrity_delete_confirm">确定删除画廊 %1$d（%2$s）及其本地/NAS 下载文件？如果是 NAS 多余目录，只删除该目录，不影响无关的本地画廊。</string>
+    <string name="nas_integrity_delete_confirm">确定在本地删除画廊 %1$d（%2$s），并将 NAS 原图目录加入移入 DEL 的队列？如果是 NAS 多余目录，不会影响无关的本地画廊。</string>
     <string name="nas_integrity_redownload_confirm">先到 EH 验证画廊 %1$d（%2$s），验证成功后清理损坏原图并加入下载队列？</string>
     <string name="nas_integrity_skip_confirm">确定跳过画廊 %1$d 的修复？\n\n最近错误：%2$s</string>
     <string name="nas_integrity_redownload_metadata_missing">本地缺少画廊 Token 或下载记录，无法自动重新下载</string>
     <string name="nas_integrity_local_delete_failed">无法删除本地画廊元数据文件夹</string>
-    <string name="nas_integrity_remote_delete_failed">无法删除 NAS 目录：%1$s</string>
+    <string name="nas_integrity_delete_queue_failed">无法保存 NAS 待删除任务</string>
     <string name="nas_integrity_reset_failed">无法重置画廊原图状态以重新下载</string>
     <string name="nas_integrity_reason_missing">NAS 文件夹缺失</string>
     <string name="nas_integrity_reason_name">NAS 文件夹名称与本地数据库不一致</string>
@@ -71,6 +71,11 @@
     <string name="nas_integrity_status_delete_failed">删除失败，可重试或重新下载</string>
     <string name="nas_integrity_status_resolved">已解决</string>
     <string name="nas_integrity_status_skipped">已跳过</string>
+    <string name="settings_advanced_nas_enhancements">NAS 增强能力</string>
+    <string name="nas_deletion_queue_title">NAS 待处理删除</string>
+    <string name="nas_deletion_queue_empty">当前没有待处理的 NAS 删除任务</string>
+    <string name="nas_deletion_queue_pending">有 %1$d 个目录等待移入 DEL；点击立即重试</string>
+    <string name="nas_deletion_retry_scheduled">已安排重试 NAS 删除任务</string>
     <string name="storage_migration_start">开始迁移</string>
     <string name="storage_migration_pause">暂停</string>
     <string name="storage_migration_resume">继续</string>
@@ -472,7 +477,7 @@
     <string name="download_remove_dialog_title">移除下载项</string>
     <string name="download_remove_dialog_message">从下载列表移除 %s ？</string>
     <string name="download_remove_dialog_message_2">从下载列表移除 %d 项？</string>
-    <string name="download_remove_dialog_check_text">删除图片文件</string>
+    <string name="download_remove_dialog_check_text">删除图片文件（NAS 原图移入 DEL，离线时后台重试）</string>
     <string name="stat_download_action_stop_all">全部停止</string>
     <string name="drawer_download_label_title">标签</string>
     <string name="default_download_label_name">默认</string>
@@ -725,7 +730,7 @@
     <string name="settings_download_clean_invalid_download_summary">清空任何无效的下载项，尤其是下载未完整的下载项，不会清空已完成的下载项</string>
     <string name="settings_download_clean_invalid_download">清空无效的下载项</string>
 
-    <string name="settings_advanced">高级</string>
+    <string name="settings_advanced">增强能力</string>
     <string name="settings_advanced_save_parse_error_body">解析失败时保存页面内容</string>
     <string name="settings_advanced_save_parse_error_body_summary">页面内容可能含有隐私敏感信息</string>
     <string name="settings_advanced_save_crash_log">应用崩溃时保存错误日志</string>

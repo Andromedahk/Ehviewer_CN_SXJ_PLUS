@@ -101,6 +101,30 @@
         android:summary="@string/settings_advanced_domain_fronting_summary"
         android:title="@string/settings_advanced_domain_fronting_title" />
 
+    <PreferenceCategory
+        android:key="nas_enhancements"
+        android:title="@string/settings_advanced_nas_enhancements">
+
+        <Preference
+            android:key="storage_migration"
+            android:summary="@string/storage_migration_summary"
+            android:title="@string/storage_migration_title"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="nas_integrity"
+            android:summary="@string/nas_integrity_settings_summary"
+            android:title="@string/nas_integrity_title"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="nas_deletion_queue"
+            android:summary="@string/nas_deletion_queue_empty"
+            android:title="@string/nas_deletion_queue_title"
+            app:iconSpaceReserved="false" />
+
+    </PreferenceCategory>
+
     <!--    <com.hippo.preference.SwitchPreference-->
     <!--        android:defaultValue="false"-->
     <!--        android:key="url_replace"-->

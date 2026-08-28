@@ -30,6 +30,8 @@ import com.hippo.ehviewer.client.EhUrl;
 import com.hippo.ehviewer.dao.DownloadInfo;
 import com.hippo.ehviewer.download.DownloadManager;
 import com.hippo.ehviewer.download.DownloadService;
+import com.hippo.ehviewer.download.NasDeletionJobService;
+import com.hippo.ehviewer.download.NasTrash;
 import com.hippo.ehviewer.integrity.NasIntegrityService;
 import com.hippo.ehviewer.integrity.NasIntegrityTaskStore;
 import com.hippo.ehviewer.smb.SmbProfile;
@@ -236,7 +238,7 @@ public final class NasIntegrityActivity extends EhActivity {
             String error = null;
             try {
                 if (issue == null) throw new IOException("Issue not found");
-                deleteRemoteDirectories(issue);
+                queueRemoteDirectories(issue);
                 if (issue.expectedEntry) {
                     if (downloadInfo != null) {
                         UniFile metadata = SpiderDen.getExistingGalleryMetadataDir(downloadInfo);
@@ -300,7 +302,7 @@ public final class NasIntegrityActivity extends EhActivity {
                 // therefore remain recoverable and can be explicitly skipped by the user.
                 EhEngine.getGalleryDetail(EhApplication.getOkHttpClient(this),
                         EhUrl.getGalleryDetailUrl(info.gid, info.token), null);
-                deleteRemoteDirectories(issue);
+                moveRemoteDirectoriesToTrash(issue);
                 if (!SpiderDen.resetSmbSourceForRedownload(this, info)) {
                     throw new IOException(getString(R.string.nas_integrity_reset_failed));
                 }
@@ -342,28 +344,45 @@ public final class NasIntegrityActivity extends EhActivity {
                 .show();
     }
 
-    private void deleteRemoteDirectories(NasIntegrityTaskStore.Issue issue) throws IOException {
+    private void queueRemoteDirectories(NasIntegrityTaskStore.Issue issue) throws IOException {
+        String repairProfileId = getRepairProfileId();
+        queueDirectory(issue, repairProfileId, issue.actualDir);
+        if (!TextUtils.equals(issue.actualDir, issue.expectedDir)) {
+            queueDirectory(issue, repairProfileId, issue.expectedDir);
+        }
+    }
+
+    private void queueDirectory(NasIntegrityTaskStore.Issue issue, String profileId,
+                                @Nullable String name) throws IOException {
+        if (TextUtils.isEmpty(name)) return;
+        if (!NasDeletionJobService.enqueue(this, issue.gid, issue.title, profileId, name)) {
+            throw new IOException(getString(R.string.nas_integrity_delete_queue_failed));
+        }
+    }
+
+    private void moveRemoteDirectoriesToTrash(NasIntegrityTaskStore.Issue issue)
+            throws IOException {
+        String repairProfileId = getRepairProfileId();
+        long createdAt = System.currentTimeMillis();
+        moveDirectoryToTrash(issue, repairProfileId, issue.actualDir, createdAt);
+        if (!TextUtils.equals(issue.actualDir, issue.expectedDir)) {
+            moveDirectoryToTrash(issue, repairProfileId, issue.expectedDir, createdAt);
+        }
+    }
+
+    private String getRepairProfileId() throws IOException {
         NasIntegrityTaskStore.Scan scan = store.getScan();
         String repairProfileId = scan != null ? scan.profileId : null;
         if (TextUtils.isEmpty(repairProfileId)) {
             throw new IOException(getString(R.string.nas_integrity_select_profile));
         }
-        UniFile root = UniFile.fromUri(this, SmbStorage.createRootUri(repairProfileId));
-        if (root == null || !root.isDirectory()) {
-            throw new IOException(getString(R.string.storage_migration_nas_unavailable));
-        }
-        deleteDirectory(root, issue.actualDir);
-        if (!TextUtils.equals(issue.actualDir, issue.expectedDir)) {
-            deleteDirectory(root, issue.expectedDir);
-        }
+        return repairProfileId;
     }
 
-    private void deleteDirectory(UniFile root, @Nullable String name) throws IOException {
+    private void moveDirectoryToTrash(NasIntegrityTaskStore.Issue issue, String profileId,
+                                      @Nullable String name, long createdAt) throws IOException {
         if (TextUtils.isEmpty(name)) return;
-        UniFile directory = root.subFile(name);
-        if (directory != null && directory.isDirectory() && !directory.delete()) {
-            throw new IOException(getString(R.string.nas_integrity_remote_delete_failed, name));
-        }
+        NasTrash.moveGallery(this, profileId, name, issue.gid, createdAt);
     }
 
     private String formatIssue(NasIntegrityTaskStore.Issue issue) {

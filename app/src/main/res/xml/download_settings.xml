@@ -28,12 +28,6 @@
         android:title="@string/settings_download_source_storage"
         app:iconSpaceReserved="false" />
 
-    <Preference
-        android:key="storage_migration"
-        android:summary="@string/storage_migration_summary"
-        android:title="@string/storage_migration_title"
-        app:iconSpaceReserved="false" />
-
     <com.hippo.preference.SwitchPreference
         android:defaultValue="false"
         android:key="media_scan"

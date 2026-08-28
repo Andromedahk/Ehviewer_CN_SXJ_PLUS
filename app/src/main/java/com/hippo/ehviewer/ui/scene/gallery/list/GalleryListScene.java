@@ -94,6 +94,7 @@ import com.hippo.ehviewer.client.parser.GalleryPageUrlParser;
 import com.hippo.ehviewer.dao.DownloadInfo;
 import com.hippo.ehviewer.dao.QuickSearch;
 import com.hippo.ehviewer.download.DownloadManager;
+import com.hippo.ehviewer.download.GalleryFileCleanup;
 import com.hippo.ehviewer.event.SomethingNeedRefresh;
 import com.hippo.ehviewer.ui.CommonOperations;
 import com.hippo.ehviewer.ui.GalleryActivity;
@@ -1344,10 +1345,25 @@ public final class GalleryListScene extends BaseScene
                             break;
                         case 1: // Download
                             if (downloaded) {
-                                new AlertDialog.Builder(context)
-                                        .setTitle(R.string.download_remove_dialog_title)
-                                        .setMessage(getString(R.string.download_remove_dialog_message, gi.title))
-                                        .setPositiveButton(android.R.string.ok, (dialog1, which1) -> mDownloadManager.deleteDownload(gi.gid))
+                                CheckBoxDialogBuilder deleteBuilder =
+                                        new CheckBoxDialogBuilder(context,
+                                                getString(R.string.download_remove_dialog_message,
+                                                        gi.title),
+                                                getString(R.string.download_remove_dialog_check_text),
+                                                Settings.getRemoveImageFiles());
+                                deleteBuilder.setTitle(R.string.download_remove_dialog_title)
+                                        .setPositiveButton(android.R.string.ok,
+                                                (dialog1, which1) -> {
+                                                    boolean deleteFiles =
+                                                            deleteBuilder.isChecked();
+                                                    Settings.putRemoveImageFiles(deleteFiles);
+                                                    mDownloadManager.deleteDownload(gi.gid);
+                                                    if (deleteFiles) {
+                                                        GalleryFileCleanup.deleteFilesAsync(
+                                                                context,
+                                                                Collections.singletonList(gi));
+                                                    }
+                                                })
                                         .show();
                             } else {
                                 CommonOperations.startDownload(activity, gi, false);
