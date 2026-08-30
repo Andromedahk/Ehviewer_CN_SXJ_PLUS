@@ -1,0 +1,175 @@
+import Domain
+import Features
+import XCTest
+
+final class SettingsTests: XCTestCase {
+    func testLanguageChoicesMatchTheDocumentedElevenOptions() {
+        XCTAssertEqual(AppLanguageSetting.allCases.count, 11)
+        XCTAssertEqual(AppLanguageSetting.system.title, "跟随系统")
+        XCTAssertEqual(AppLanguageSetting.taiwanTraditional.rawValue, "zh-TW")
+    }
+
+    @MainActor
+    func testRestoreLoadsAppearanceReaderDownloadAndNetworkPreferences() async {
+        let backing = SettingsStoreProbe()
+        await backing.set("grid", forKey: AppSettingsKey.displayMode)
+        await backing.set(false, forKey: AppSettingsKey.showTitles)
+        await backing.set(true, forKey: AppSettingsKey.showJapaneseTitles)
+        await backing.set("large", forKey: AppSettingsKey.thumbnailSize)
+        await backing.set("en", forKey: AppSettingsKey.language)
+        await backing.set("landscape", forKey: AppSettingsKey.readerRotation)
+        await backing.set(5, forKey: AppSettingsKey.readerWaitSeconds)
+        await backing.set(7, forKey: AppSettingsKey.downloadConcurrency)
+        await backing.set("width1600", forKey: AppSettingsKey.downloadImageSize)
+        await backing.set("http", forKey: AppSettingsKey.networkProxyMode)
+        await backing.set("proxy.example.com", forKey: AppSettingsKey.networkProxyHost)
+        await backing.set(3128, forKey: AppSettingsKey.networkProxyPort)
+
+        let settings = AppSettingsStore(settings: backing)
+        await settings.restore()
+
+        XCTAssertEqual(settings.displayMode, .grid)
+        XCTAssertFalse(settings.showTitles)
+        XCTAssertTrue(settings.showJapaneseTitles)
+        XCTAssertEqual(settings.thumbnailSize, .large)
+        XCTAssertEqual(settings.language, .english)
+        XCTAssertEqual(settings.readerRotation, .landscape)
+        XCTAssertEqual(settings.readerWaitSeconds, 5)
+        XCTAssertEqual(settings.downloadConcurrency, 7)
+        XCTAssertEqual(settings.downloadImageSize, .width1600)
+        XCTAssertEqual(settings.networkProxyMode, .http)
+        XCTAssertEqual(settings.networkProxyHost, "proxy.example.com")
+        XCTAssertEqual(settings.networkProxyPort, 3128)
+    }
+
+    @MainActor
+    func testNetworkSettingsBuildCoreConfigurationsAndValidateProxy() throws {
+        let settings = AppSettingsStore(settings: SettingsStoreProbe())
+        settings.setNetworkProxyMode(.socks5)
+        settings.setNetworkProxyHost("proxy.example.com")
+        settings.setNetworkProxyPort(1080)
+        settings.setNetworkCustomHosts("e-hentai.org=1.2.3.4")
+        settings.setNetworkUseDoH(true)
+
+        let effective = try settings.makeNetworkConfiguration()
+        XCTAssertEqual(effective.request.requestTimeoutSeconds, 30)
+        XCTAssertEqual(effective.request.maximumConnectionsPerHost, 6)
+
+        if case let .socks5(endpoint, credentials) = effective.advanced.proxy {
+            XCTAssertEqual(endpoint.host, "proxy.example.com")
+            XCTAssertEqual(endpoint.port, 1080)
+            XCTAssertNil(credentials)
+        } else {
+            XCTFail("Expected the selected SOCKS5 proxy")
+        }
+        XCTAssertEqual(effective.advanced.hostResolution.customRules.count, 1)
+        XCTAssertNotNil(effective.advanced.hostResolution.dnsOverHTTPS)
+
+        settings.setNetworkProxyPort(0)
+        XCTAssertThrowsError(try settings.makeNetworkConfiguration()) { error in
+            XCTAssertEqual(
+                error as? SettingsValidationError,
+                .invalidProxy(.invalidPort)
+            )
+        }
+    }
+
+    @MainActor
+    func testPersistNowWritesTheSharedPreferenceSnapshot() async {
+        let backing = SettingsStoreProbe()
+        let settings = AppSettingsStore(settings: backing)
+        settings.setDisplayMode(.grid)
+        settings.setShowGalleryPages(false)
+        settings.setReaderBrightness(0.8)
+        settings.setDownloadTimeout(.seconds300)
+        settings.setLanguage(.japanese)
+
+        await settings.persistNow()
+
+        let storedDisplayMode = await backing.string(
+            forKey: AppSettingsKey.displayMode,
+            defaultValue: nil
+        )
+        let storedShowGalleryPages = await backing.bool(
+            forKey: AppSettingsKey.showGalleryPages,
+            defaultValue: true
+        )
+        let storedBrightness = await backing.double(
+            forKey: AppSettingsKey.readerBrightness,
+            defaultValue: 0
+        )
+        let storedTimeout = await backing.integer(
+            forKey: AppSettingsKey.downloadTimeout,
+            defaultValue: 0
+        )
+        let storedLanguage = await backing.string(
+            forKey: AppSettingsKey.language,
+            defaultValue: nil
+        )
+
+        XCTAssertEqual(storedDisplayMode, "grid")
+        XCTAssertFalse(storedShowGalleryPages)
+        XCTAssertEqual(storedBrightness, 0.8, accuracy: 0.001)
+        XCTAssertEqual(storedTimeout, 300)
+        XCTAssertEqual(storedLanguage, "ja")
+    }
+}
+
+private actor SettingsStoreProbe: SettingsStore {
+    private var values: [String: ProbeValue] = [:]
+
+    func bool(forKey key: String, defaultValue: Bool) async -> Bool {
+        if case let .bool(value) = values[key] { return value }
+        return defaultValue
+    }
+
+    func integer(forKey key: String, defaultValue: Int) async -> Int {
+        if case let .integer(value) = values[key] { return value }
+        return defaultValue
+    }
+
+    func double(forKey key: String, defaultValue: Double) async -> Double {
+        if case let .double(value) = values[key] { return value }
+        return defaultValue
+    }
+
+    func string(forKey key: String, defaultValue: String?) async -> String? {
+        if case let .string(value) = values[key] { return value }
+        return defaultValue
+    }
+
+    func set(_ value: Bool, forKey key: String) async {
+        values[key] = .bool(value)
+    }
+
+    func set(_ value: Int, forKey key: String) async {
+        values[key] = .integer(value)
+    }
+
+    func set(_ value: Double, forKey key: String) async {
+        values[key] = .double(value)
+    }
+
+    func set(_ value: String?, forKey key: String) async {
+        if let value {
+            values[key] = .string(value)
+        } else {
+            values.removeValue(forKey: key)
+        }
+    }
+
+    func removeValue(forKey key: String) async {
+        values.removeValue(forKey: key)
+    }
+
+    func containsValue(forKey key: String) async -> Bool {
+        values[key] != nil
+    }
+}
+
+private enum ProbeValue: Sendable {
+    case bool(Bool)
+    case integer(Int)
+    case double(Double)
+    case string(String)
+}

@@ -1,0 +1,202 @@
+{
+  "formatVersion": 1,
+  "kind": "database-schema",
+  "schemaVersion": 8,
+  "source": "daogenerator/src/main/java/com/hippo/ehviewer/daogenerator/EhDaoGenerator.java",
+  "sqlTypeMapping": {
+    "String": "TEXT",
+    "Integer": "INTEGER",
+    "Long": "INTEGER",
+    "Float": "REAL",
+    "Boolean": "INTEGER"
+  },
+  "downloadDirectoryHeader": [
+    "gid",
+    "token",
+    "title",
+    "title_jpn",
+    "thumb",
+    "category",
+    "posted",
+    "uploader",
+    "rating",
+    "rated",
+    "simple_lang",
+    "simple_tags",
+    "thumb_width",
+    "thumb_height",
+    "span_size",
+    "span_index",
+    "span_group_index",
+    "favorite_slot",
+    "favorite_name",
+    "pages"
+  ],
+  "tables": [
+    {
+      "name": "Gallery_Tags",
+      "entity": "GalleryTags",
+      "fields": [
+        {"name":"GID","property":"gid","type":"INTEGER","nullable":false,"primaryKey":true},
+        {"name":"ROWS","property":"rows","type":"TEXT","nullable":true},
+        {"name":"ARTIST","property":"artist","type":"TEXT","nullable":true},
+        {"name":"COSPLAYER","property":"cosplayer","type":"TEXT","nullable":true},
+        {"name":"CHARACTER","property":"character","type":"TEXT","nullable":true},
+        {"name":"FEMALE","property":"female","type":"TEXT","nullable":true},
+        {"name":"GROUP","property":"group","type":"TEXT","nullable":true},
+        {"name":"LANGUAGE","property":"language","type":"TEXT","nullable":true},
+        {"name":"MALE","property":"male","type":"TEXT","nullable":true},
+        {"name":"MISC","property":"misc","type":"TEXT","nullable":true},
+        {"name":"MIXED","property":"mixed","type":"TEXT","nullable":true},
+        {"name":"OTHER","property":"other","type":"TEXT","nullable":true},
+        {"name":"PARODY","property":"parody","type":"TEXT","nullable":true},
+        {"name":"RECLASS","property":"reclass","type":"TEXT","nullable":true},
+        {"name":"CREATE_TIME","property":"create_time","type":"INTEGER","nullable":true},
+        {"name":"UPDATE_TIME","property":"update_time","type":"INTEGER","nullable":true}
+      ]
+    },
+    {
+      "name": "DOWNLOADS",
+      "entity": "DownloadInfo",
+      "fields": [
+        {"name":"GID","property":"gid","type":"INTEGER","nullable":false,"primaryKey":true},
+        {"name":"TOKEN","property":"token","type":"TEXT","nullable":true},
+        {"name":"TITLE","property":"title","type":"TEXT","nullable":true},
+        {"name":"TITLE_JPN","property":"titleJpn","type":"TEXT","nullable":true},
+        {"name":"THUMB","property":"thumb","type":"TEXT","nullable":true},
+        {"name":"CATEGORY","property":"category","type":"INTEGER","nullable":false},
+        {"name":"POSTED","property":"posted","type":"TEXT","nullable":true},
+        {"name":"UPLOADER","property":"uploader","type":"TEXT","nullable":true},
+        {"name":"RATING","property":"rating","type":"REAL","nullable":false},
+        {"name":"SIMPLE_LANGUAGE","property":"simpleLanguage","type":"TEXT","nullable":true},
+        {"name":"STATE","property":"state","type":"INTEGER","nullable":false},
+        {"name":"LEGACY","property":"legacy","type":"INTEGER","nullable":false},
+        {"name":"TIME","property":"time","type":"INTEGER","nullable":false},
+        {"name":"LABEL","property":"label","type":"TEXT","nullable":true},
+        {"name":"ARCHIVE_URI","property":"archiveUri","type":"TEXT","nullable":true,"introducedIn":7}
+      ]
+    },
+    {
+      "name": "DOWNLOAD_LABELS",
+      "entity": "DownloadLabel",
+      "fields": [
+        {"name":"_id","property":"id","type":"INTEGER","nullable":true,"primaryKey":true},
+        {"name":"LABEL","property":"label","type":"TEXT","nullable":true},
+        {"name":"TIME","property":"time","type":"INTEGER","nullable":false}
+      ]
+    },
+    {
+      "name": "DOWNLOAD_DIRNAME",
+      "entity": "DownloadDirname",
+      "fields": [
+        {"name":"GID","property":"gid","type":"INTEGER","nullable":false,"primaryKey":true},
+        {"name":"DIRNAME","property":"dirname","type":"TEXT","nullable":true},
+        {"name":"STORAGE_TYPE","property":"storageType","type":"TEXT","nullable":true,"introducedIn":8},
+        {"name":"STORAGE_PROFILE_ID","property":"storageProfileId","type":"TEXT","nullable":true,"introducedIn":8}
+      ]
+    },
+    {
+      "name": "HISTORY",
+      "entity": "HistoryInfo",
+      "fields": [
+        {"name":"GID","property":"gid","type":"INTEGER","nullable":false,"primaryKey":true},
+        {"name":"TOKEN","property":"token","type":"TEXT","nullable":true},
+        {"name":"TITLE","property":"title","type":"TEXT","nullable":true},
+        {"name":"TITLE_JPN","property":"titleJpn","type":"TEXT","nullable":true},
+        {"name":"THUMB","property":"thumb","type":"TEXT","nullable":true},
+        {"name":"CATEGORY","property":"category","type":"INTEGER","nullable":false},
+        {"name":"POSTED","property":"posted","type":"TEXT","nullable":true},
+        {"name":"UPLOADER","property":"uploader","type":"TEXT","nullable":true},
+        {"name":"RATING","property":"rating","type":"REAL","nullable":false},
+        {"name":"SIMPLE_LANGUAGE","property":"simpleLanguage","type":"TEXT","nullable":true},
+        {"name":"MODE","property":"mode","type":"INTEGER","nullable":false},
+        {"name":"TIME","property":"time","type":"INTEGER","nullable":false}
+      ]
+    },
+    {
+      "name": "QUICK_SEARCH",
+      "entity": "QuickSearch",
+      "fields": [
+        {"name":"_id","property":"id","type":"INTEGER","nullable":true,"primaryKey":true},
+        {"name":"NAME","property":"name","type":"TEXT","nullable":true},
+        {"name":"MODE","property":"mode","type":"INTEGER","nullable":false},
+        {"name":"CATEGORY","property":"category","type":"INTEGER","nullable":false},
+        {"name":"KEYWORD","property":"keyword","type":"TEXT","nullable":true},
+        {"name":"ADVANCE_SEARCH","property":"advanceSearch","type":"INTEGER","nullable":false},
+        {"name":"MIN_RATING","property":"minRating","type":"INTEGER","nullable":false},
+        {"name":"PAGE_FROM","property":"pageFrom","type":"INTEGER","nullable":false,"introducedIn":4},
+        {"name":"PAGE_TO","property":"pageTo","type":"INTEGER","nullable":false,"introducedIn":4},
+        {"name":"TIME","property":"time","type":"INTEGER","nullable":false}
+      ]
+    },
+    {
+      "name": "Black_List",
+      "entity": "BlackList",
+      "indexes": ["IDX_Black_List_BADGAYNAME(BADGAYNAME)"],
+      "fields": [
+        {"name":"_id","property":"id","type":"INTEGER","nullable":true,"primaryKey":true,"autoincrement":true},
+        {"name":"BADGAYNAME","property":"badgayname","type":"TEXT","nullable":true,"indexed":true},
+        {"name":"REASON","property":"reason","type":"TEXT","nullable":true},
+        {"name":"ANGRYWITH","property":"angrywith","type":"TEXT","nullable":true},
+        {"name":"ADD_TIME","property":"add_time","type":"TEXT","nullable":true},
+        {"name":"MODE","property":"mode","type":"INTEGER","nullable":true}
+      ]
+    },
+    {
+      "name": "LOCAL_FAVORITES",
+      "entity": "LocalFavoriteInfo",
+      "fields": [
+        {"name":"GID","property":"gid","type":"INTEGER","nullable":false,"primaryKey":true},
+        {"name":"TOKEN","property":"token","type":"TEXT","nullable":true},
+        {"name":"TITLE","property":"title","type":"TEXT","nullable":true},
+        {"name":"TITLE_JPN","property":"titleJpn","type":"TEXT","nullable":true},
+        {"name":"THUMB","property":"thumb","type":"TEXT","nullable":true},
+        {"name":"CATEGORY","property":"category","type":"INTEGER","nullable":false},
+        {"name":"POSTED","property":"posted","type":"TEXT","nullable":true},
+        {"name":"UPLOADER","property":"uploader","type":"TEXT","nullable":true},
+        {"name":"RATING","property":"rating","type":"REAL","nullable":false},
+        {"name":"SIMPLE_LANGUAGE","property":"simpleLanguage","type":"TEXT","nullable":true},
+        {"name":"TIME","property":"time","type":"INTEGER","nullable":false}
+      ]
+    },
+    {
+      "name": "BOOKMARKS",
+      "entity": "BookmarkInfo",
+      "dao": "BookmarksBao",
+      "fields": [
+        {"name":"GID","property":"gid","type":"INTEGER","nullable":false,"primaryKey":true},
+        {"name":"TOKEN","property":"token","type":"TEXT","nullable":true},
+        {"name":"TITLE","property":"title","type":"TEXT","nullable":true},
+        {"name":"TITLE_JPN","property":"titleJpn","type":"TEXT","nullable":true},
+        {"name":"THUMB","property":"thumb","type":"TEXT","nullable":true},
+        {"name":"CATEGORY","property":"category","type":"INTEGER","nullable":false},
+        {"name":"POSTED","property":"posted","type":"TEXT","nullable":true},
+        {"name":"UPLOADER","property":"uploader","type":"TEXT","nullable":true},
+        {"name":"RATING","property":"rating","type":"REAL","nullable":false},
+        {"name":"SIMPLE_LANGUAGE","property":"simpleLanguage","type":"TEXT","nullable":true},
+        {"name":"PAGE","property":"page","type":"INTEGER","nullable":false},
+        {"name":"TIME","property":"time","type":"INTEGER","nullable":false}
+      ]
+    },
+    {
+      "name": "FILTER",
+      "entity": "Filter",
+      "fields": [
+        {"name":"_id","property":"id","type":"INTEGER","nullable":true,"primaryKey":true},
+        {"name":"MODE","property":"mode","type":"INTEGER","nullable":false},
+        {"name":"TEXT","property":"text","type":"TEXT","nullable":true},
+        {"name":"ENABLE","property":"enable","type":"INTEGER","nullable":true,"introducedIn":3}
+      ]
+    }
+  ],
+  "auxiliaryStores": [
+    {
+      "database": "local_tag_update.db",
+      "source": "app/src/main/java/com/hippo/ehviewer/tag/LocalTagUpdateTaskStore.java",
+      "tables": {
+        "task": ["id", "mode", "state", "total", "completed", "status_tagged", "next_position", "current_gid", "error", "updated_at"],
+        "item": ["position", "gid", "token"]
+      }
+    }
+  ]
+}

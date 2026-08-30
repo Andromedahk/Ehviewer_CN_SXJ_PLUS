@@ -1,0 +1,187 @@
+import Domain
+import Features
+import Foundation
+import SwiftUI
+
+struct RootView: View {
+    let container: AppContainer
+
+    @StateObject private var launchCoordinator: LaunchCoordinator
+    @StateObject private var themeStore: ThemeStore
+    @StateObject private var appSettings: AppSettingsStore
+    @State private var authentication = AuthenticationSnapshot(state: .restoring)
+    @State private var signInPath = NavigationPath()
+    @State private var selectedItem: MainNavigationItem? = .home
+    @State private var pendingExternalRoute: ExternalEntryRoute?
+    @State private var isGuestMode = false
+    @State private var isSigningOut = false
+
+    init(container: AppContainer) {
+        self.container = container
+        _launchCoordinator = StateObject(wrappedValue: LaunchCoordinator())
+        _themeStore = StateObject(wrappedValue: ThemeStore(settings: container.settings))
+        _appSettings = StateObject(wrappedValue: AppSettingsStore(settings: container.settings))
+    }
+
+    var body: some View {
+        Group {
+            switch launchCoordinator.phase {
+            case .splash:
+                LaunchView()
+            case .restoring:
+                LaunchView(isRestoring: true)
+            case .ready:
+                if authentication.isSignedIn || isGuestMode {
+                    mainContent
+                } else {
+                    signInContent
+                }
+            }
+        }
+        .ehViewerTheme(themeStore.selection)
+        .environment(\.locale, appSettings.locale)
+        .onOpenURL { url in
+            pendingExternalRoute = DeepLinkRouter.route(for: url)
+        }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            guard let url = activity.webpageURL else { return }
+            pendingExternalRoute = DeepLinkRouter.route(for: url)
+        }
+        .task {
+            await themeStore.restore()
+            await appSettings.restore()
+            _ = await container.applyNetworkSettings(from: appSettings)
+            await container.applyFeatureSettings(from: appSettings)
+            let restoredAuthentication = await launchCoordinator.start {
+                await container.restoreAuthentication()
+            }
+            if let restoredAuthentication {
+                authentication = restoredAuthentication
+            }
+        }
+    }
+
+    private var signInContent: some View {
+        let retry: (() -> Void)? = authentication.state == .needsValidation
+            ? { retryAuthentication() }
+            : nil
+        return RootSignInView(
+            container: container,
+            authenticationState: authentication.state,
+            path: $signInPath,
+            onGuestMode: { enterGuestMode() },
+            onRetryValidation: retry,
+            onCompletion: { snapshot in finishSignIn(snapshot) }
+        )
+    }
+
+    private var mainContent: some View {
+        MainNavigationView(
+            selection: $selectedItem,
+            authentication: authentication,
+            isGuestMode: isGuestMode,
+            galleryRepository: container.galleryLists,
+            galleryDetailRepository: container.galleryDetails,
+            galleryServerRepository: container.galleryServer,
+            libraryRepository: container.dataStore,
+            downloadRepository: container.dataStore,
+            remoteFileDownloader: container.remoteFiles,
+            readerPipeline: container.reader,
+            settings: container.settings,
+            searchRepository: container.dataStore,
+            themeStore: themeStore,
+            appSettings: appSettings,
+            networking: container.networking,
+            pendingExternalRoute: $pendingExternalRoute,
+            onSignOut: signOut,
+            onRequestSignIn: showSignIn,
+            onOpenClipboard: {
+                pendingExternalRoute = DeepLinkRouter.routeFromClipboard()
+            }
+        )
+        .overlay {
+            if isSigningOut {
+                ProgressView("正在退出登录…")
+                    .padding(18)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+    }
+
+    private func finishSignIn(_ snapshot: AuthenticationSnapshot) {
+        authentication = snapshot
+        isGuestMode = false
+        signInPath = NavigationPath()
+        selectedItem = .home
+    }
+
+    private func enterGuestMode() {
+        isGuestMode = true
+        signInPath = NavigationPath()
+        selectedItem = .home
+    }
+
+    private func showSignIn() {
+        isGuestMode = false
+        signInPath = NavigationPath()
+    }
+
+    private func retryAuthentication() {
+        authentication = AuthenticationSnapshot(state: .restoring)
+        Task { @MainActor in
+            authentication = await container.restoreAuthentication()
+        }
+    }
+
+    private func signOut() {
+        guard !isSigningOut else { return }
+        isSigningOut = true
+        Task { @MainActor in
+            defer { isSigningOut = false }
+            do {
+                try await container.webLogin.signOut()
+                authentication = AuthenticationSnapshot(state: .signedOut)
+                isGuestMode = false
+                selectedItem = .home
+            } catch {
+                authentication = await container.authentication.snapshot()
+            }
+        }
+    }
+}
+
+private struct RootSignInView: View {
+    let container: AppContainer
+    let authenticationState: AuthenticationState
+    @Binding var path: NavigationPath
+    let onGuestMode: () -> Void
+    let onRetryValidation: (() -> Void)?
+    let onCompletion: @MainActor (AuthenticationSnapshot) -> Void
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            SignInView(
+                authenticationState: authenticationState,
+                onGuestMode: onGuestMode,
+                onRetryValidation: onRetryValidation
+            )
+            .navigationDestination(for: SignInRoute.self) { route in
+                destination(for: route)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func destination(for route: SignInRoute) -> some View {
+        switch route {
+        case .web:
+            WebSignInView(login: container.webLogin, onCompletion: onCompletion)
+        case .cookie:
+            CookieSignInView(
+                authentication: container.authentication,
+                webLogin: container.webLogin,
+                onCompletion: onCompletion
+            )
+        }
+    }
+}

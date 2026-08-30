@@ -1,0 +1,323 @@
+import Domain
+import Foundation
+import SQLite3
+import XCTest
+@testable import Database
+
+final class DatabaseTests: XCTestCase {
+    func testFreshDatabaseMigratesToCurrentSchema() async throws {
+        let writer = DatabaseWriter()
+
+        try await writer.migrate()
+
+        let version = try await writer.schemaVersion()
+        XCTAssertEqual(version, 8)
+        XCTAssertEqual(version, DatabaseModule.schemaVersion)
+        XCTAssertEqual(DatabaseModule.name, "Database")
+    }
+
+    func testDownloadLabelAndDirectoryOperationsAreAtomic() async throws {
+        let writer = DatabaseWriter()
+        var download = makeDownload(gid: 101, title: "Downloaded")
+        download.label = "Old"
+        download.time = 2_000
+
+        try await writer.upsertDownload(download)
+        let label = try await writer.addDownloadLabel("Old", time: 1_000)
+        try await writer.upsertDirectoryBinding(
+            DownloadDirectoryBinding(
+                gid: 101,
+                directoryName: "gallery-101",
+                storageType: DownloadDirectoryBinding.smbStorageType,
+                storageProfileID: "home-nas"
+            )
+        )
+        try await writer.renameDownloadLabel(id: try XCTUnwrap(label.id), to: "Archive")
+
+        let persisted = try await writer.download(gid: 101)
+        let binding = try await writer.directoryBinding(gid: 101)
+        XCTAssertEqual(persisted?.label, "Archive")
+        XCTAssertEqual(binding?.directoryName, "gallery-101")
+        XCTAssertEqual(binding?.storageType, "smb")
+        XCTAssertEqual(binding?.storageProfileID, "home-nas")
+
+        try await writer.deleteDownloadLabel(id: try XCTUnwrap(label.id))
+        let downloadAfterLabelDeletion = try await writer.download(gid: 101)
+        XCTAssertNil(downloadAfterLabelDeletion?.label)
+
+        let deletedDownload = try await writer.deleteDownload(gid: 101)
+        let bindingAfterDeletion = try await writer.directoryBinding(gid: 101)
+        XCTAssertTrue(deletedDownload)
+        XCTAssertNil(bindingAfterDeletion)
+    }
+
+    func testLibrarySearchBookmarkTagsFiltersAndBlacklistRoundTrip() async throws {
+        let writer = DatabaseWriter()
+        let gallery = makeGallery(gid: 202, title: "100% Swift_book")
+
+        try await writer.upsertHistory(HistoryRecord(gallery: gallery, mode: 2, time: 5_000))
+        try await writer.upsertLocalFavorite(LocalFavoriteRecord(gallery: gallery, time: 6_000))
+        try await writer.upsertBookmark(BookmarkRecord(gallery: gallery, page: 7, time: 7_000))
+
+        var tags = GalleryTagsRecord(gid: gallery.gid)
+        tags.artist = "artist:value"
+        tags.language = "language:english"
+        tags.createdAt = 1_000
+        tags.updatedAt = 2_000
+        try await writer.upsertGalleryTags(tags)
+
+        let saved = try await writer.upsertSavedSearch(
+            SavedSearchRecord(
+                name: "Favorites",
+                mode: 1,
+                category: 3,
+                keyword: "swift",
+                advancedSearch: 4,
+                minimumRating: 2,
+                pageFrom: 10,
+                pageTo: 100,
+                time: 8_000
+            )
+        )
+        let filter = try await writer.upsertFilterRule(
+            FilterRuleRecord(mode: 3, text: "blocked-tag", isEnabled: true)
+        )
+        let blocked = try await writer.upsertBlacklistRecord(
+            BlacklistRecord(username: "commenter", reason: "spam", addedAt: "2026-08-29")
+        )
+
+        let history = try await writer.history()
+        let matchingFavorites = try await writer.searchLocalFavorites(titleContaining: "% Swift_")
+        let bookmark = try await writer.bookmark(gid: gallery.gid)
+        let persistedTags = try await writer.galleryTags(gid: gallery.gid)
+        let persistedSearch = try await writer.savedSearch(id: try XCTUnwrap(saved.id))
+        let enabledRules = try await writer.filterRules(enabledOnly: true)
+        let isBlocked = try await writer.isBlacklisted(username: "commenter")
+        let blacklist = try await writer.blacklist()
+
+        XCTAssertEqual(history.first?.mode, 2)
+        XCTAssertEqual(
+            matchingFavorites.map(\.gid),
+            [gallery.gid]
+        )
+        XCTAssertEqual(bookmark?.page, 7)
+        XCTAssertEqual(persistedTags?.artist, "artist:value")
+        XCTAssertEqual(persistedSearch?.pageTo, 100)
+        XCTAssertEqual(enabledRules, [filter])
+        XCTAssertTrue(isBlocked)
+        XCTAssertEqual(blacklist, [blocked])
+    }
+
+    func testLocalLibraryAndRulesSupportOrdinaryCrud() async throws {
+        let writer = DatabaseWriter()
+        let gallery = makeGallery(gid: 212, title: "CRUD gallery")
+
+        try await writer.upsertHistory(HistoryRecord(gallery: gallery, mode: 1, time: 10))
+        try await writer.upsertLocalFavorite(LocalFavoriteRecord(gallery: gallery, time: 20))
+        try await writer.upsertBookmark(BookmarkRecord(gallery: gallery, page: 4, time: 30))
+
+        let history = try await writer.history()
+        let favorites = try await writer.localFavorites()
+        let bookmarks = try await writer.bookmarks()
+        XCTAssertEqual(history.count, 1)
+        XCTAssertEqual(favorites.count, 1)
+        XCTAssertEqual(bookmarks.first?.page, 4)
+
+        var filter = try await writer.upsertFilterRule(
+            FilterRuleRecord(mode: 2, text: "spoiler", isEnabled: true)
+        )
+        filter.text = "updated"
+        filter.isEnabled = false
+        filter = try await writer.upsertFilterRule(filter)
+        let persistedFilters = try await writer.filterRules()
+        let enabledFilters = try await writer.filterRules(enabledOnly: true)
+        let filterID = try XCTUnwrap(filter.id)
+        let didEnableFilter = try await writer.setFilterRule(id: filterID, isEnabled: true)
+        let enabledFiltersAfterToggle = try await writer.filterRules(enabledOnly: true)
+        XCTAssertEqual(persistedFilters, [filter])
+        XCTAssertTrue(enabledFilters.isEmpty)
+        XCTAssertTrue(didEnableFilter)
+        XCTAssertEqual(enabledFiltersAfterToggle.count, 1)
+
+        var blocked = try await writer.upsertBlacklistRecord(
+            BlacklistRecord(username: "old-name", reason: "old")
+        )
+        blocked.username = "new-name"
+        blocked.reason = "updated"
+        blocked = try await writer.upsertBlacklistRecord(blocked)
+        let persistedBlacklist = try await writer.blacklist()
+        let isBlocked = try await writer.isBlacklisted(username: "new-name")
+        let blacklistID = try XCTUnwrap(blocked.id)
+        XCTAssertEqual(persistedBlacklist, [blocked])
+        XCTAssertTrue(isBlocked)
+
+        let deletedHistory = try await writer.deleteHistory(gid: gallery.gid)
+        let deletedFavorite = try await writer.deleteLocalFavorite(gid: gallery.gid)
+        let deletedBookmark = try await writer.deleteBookmark(gid: gallery.gid)
+        let deletedFilter = try await writer.deleteFilterRule(id: filterID)
+        let deletedBlacklist = try await writer.deleteBlacklistRecord(id: blacklistID)
+        let historyAfterDeletion = try await writer.history()
+        let favoritesAfterDeletion = try await writer.localFavorites()
+        let bookmarksAfterDeletion = try await writer.bookmarks()
+        let blacklistAfterDeletion = try await writer.blacklist()
+        XCTAssertTrue(deletedHistory)
+        XCTAssertTrue(deletedFavorite)
+        XCTAssertTrue(deletedBookmark)
+        XCTAssertTrue(deletedFilter)
+        XCTAssertTrue(deletedBlacklist)
+        XCTAssertTrue(historyAfterDeletion.isEmpty)
+        XCTAssertTrue(favoritesAfterDeletion.isEmpty)
+        XCTAssertTrue(bookmarksAfterDeletion.isEmpty)
+        XCTAssertTrue(blacklistAfterDeletion.isEmpty)
+    }
+
+    func testTransactionRollsBackAllChanges() async throws {
+        enum ExpectedFailure: Error { case stop }
+        let writer = DatabaseWriter()
+        let download = makeDownload(gid: 303, title: "Rollback")
+        try await writer.upsertDownload(download)
+
+        do {
+            let _: Bool = try await writer.withTransaction { database in
+                // deleteDownload has its own transaction, so this also exercises nested savepoints.
+                _ = try database.deleteDownload(gid: download.gid)
+                try database.upsertBookmark(
+                    BookmarkRecord(gallery: download.gallery, page: 2, time: 1)
+                )
+                throw ExpectedFailure.stop
+            }
+            XCTFail("The transaction should throw")
+        } catch ExpectedFailure.stop {
+            // Expected.
+        }
+
+        let persistedDownload = try await writer.download(gid: 303)
+        let persistedBookmark = try await writer.bookmark(gid: 303)
+        XCTAssertEqual(persistedDownload?.title, "Rollback")
+        XCTAssertNil(persistedBookmark)
+    }
+
+    func testDomainRepositoryMapsSQLiteFailuresToAppError() async throws {
+        let store: any DownloadRepository = SQLiteDataStore(writer: DatabaseWriter())
+        _ = try await store.addDownloadLabel("Duplicate", time: 1)
+
+        do {
+            _ = try await store.addDownloadLabel("Duplicate", time: 2)
+            XCTFail("A duplicate label should be rejected")
+        } catch let error as AppError {
+            XCTAssertEqual(error, .database(.constraintViolation))
+        }
+    }
+
+    func testActorSerializesConcurrentWrites() async throws {
+        let writer = DatabaseWriter()
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for gid in 1...100 {
+                group.addTask {
+                    let gallery = Self.makeGallery(gid: Int64(gid), title: "Gallery \(gid)")
+                    try await writer.upsertLocalFavorite(
+                        LocalFavoriteRecord(gallery: gallery, time: Int64(gid))
+                    )
+                }
+            }
+            try await group.waitForAll()
+        }
+
+        let favorites = try await writer.localFavorites()
+        XCTAssertEqual(favorites.count, 100)
+        XCTAssertEqual(Set(favorites.map(\.gid)).count, 100)
+    }
+
+    func testMigratesAndroidVersionSixWithoutLosingRows() async throws {
+        let url = try makeTemporaryDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try createVersionSixDatabase(at: url)
+
+        let writer = try DatabaseWriter(url: url)
+
+        let version = try await writer.schemaVersion()
+        XCTAssertEqual(version, 8)
+        let download = try await writer.download(gid: 404)
+        XCTAssertEqual(download?.title, "Legacy row")
+        XCTAssertNil(download?.archiveUri)
+        let binding = try await writer.directoryBinding(gid: 404)
+        XCTAssertEqual(binding?.directoryName, "legacy-404")
+        XCTAssertEqual(binding?.storageType, DownloadDirectoryBinding.localStorageType)
+        XCTAssertNil(binding?.storageProfileID)
+    }
+
+    private static func makeGallery(gid: Int64, title: String) -> Gallery {
+        var gallery = Gallery(gid: gid)
+        gallery.token = "token-\(gid)"
+        gallery.title = title
+        gallery.titleJpn = "JP \(title)"
+        gallery.thumb = "https://example.invalid/\(gid).jpg"
+        gallery.category = 2
+        gallery.posted = "2026-08-29"
+        gallery.uploader = "tester"
+        gallery.rating = 4.5
+        gallery.simpleLanguage = "EN"
+        return gallery
+    }
+
+    private func makeGallery(gid: Int64, title: String) -> Gallery {
+        Self.makeGallery(gid: gid, title: title)
+    }
+
+    private func makeDownload(gid: Int64, title: String) -> DownloadInfo {
+        var download = DownloadInfo(gallery: makeGallery(gid: gid, title: title))
+        download.state = .finished
+        download.time = 1_000
+        return download
+    }
+
+    private func makeTemporaryDatabaseURL() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("EhViewerDatabaseTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent("eh.db")
+    }
+
+    private func createVersionSixDatabase(at url: URL) throws {
+        var handle: OpaquePointer?
+        guard sqlite3_open(url.path, &handle) == SQLITE_OK, let handle else {
+            throw DatabaseError.openFailed(code: SQLITE_CANTOPEN, message: "test database")
+        }
+        defer { sqlite3_close_v2(handle) }
+
+        let statements = [
+            "PRAGMA user_version = 6",
+            """
+            CREATE TABLE DOWNLOADS (
+                GID INTEGER PRIMARY KEY NOT NULL, TOKEN TEXT, TITLE TEXT, TITLE_JPN TEXT,
+                THUMB TEXT, CATEGORY INTEGER NOT NULL, POSTED TEXT, UPLOADER TEXT,
+                RATING REAL NOT NULL, SIMPLE_LANGUAGE TEXT, STATE INTEGER NOT NULL,
+                LEGACY INTEGER NOT NULL, TIME INTEGER NOT NULL, LABEL TEXT
+            )
+            """,
+            """
+            CREATE TABLE DOWNLOAD_DIRNAME (
+                GID INTEGER PRIMARY KEY NOT NULL, DIRNAME TEXT
+            )
+            """,
+            """
+            INSERT INTO DOWNLOADS (
+                GID, TITLE, CATEGORY, RATING, STATE, LEGACY, TIME
+            ) VALUES (404, 'Legacy row', 2, 4.0, 3, 0, 1000)
+            """,
+            "INSERT INTO DOWNLOAD_DIRNAME (GID, DIRNAME) VALUES (404, 'legacy-404')"
+        ]
+
+        for statement in statements {
+            let result = sqlite3_exec(handle, statement, nil, nil, nil)
+            guard result == SQLITE_OK else {
+                throw DatabaseError.statementFailed(
+                    code: result,
+                    message: String(cString: sqlite3_errmsg(handle)),
+                    sql: statement
+                )
+            }
+        }
+    }
+}

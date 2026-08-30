@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "kind": "screenshot-fixtures",
+  "files": [
+    {
+      "name": "android-reference-01.png",
+      "path": "Fixtures/Screenshots/android-reference-01.png",
+      "source": "fastlane/metadata/android/en-US/images/phoneScreenshots/1.png",
+      "dimensions": {"width": 1080, "height": 1920},
+      "sha256": "cc1fa9967f8f9c70ae93965022cbc65dbf6375ba37801f6af4f3be55e7c491a6",
+      "purpose": "baseline page screenshot for visual/resource loading tests",
+      "credentialsIncluded": false
+    }
+  ]
+}

@@ -1,0 +1,512 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1000000000000000000000A0 /* AppShellApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000060 /* AppShellApp.swift */; };
+		1000000000000000000000A1 /* CompositionRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000061 /* CompositionRoot.swift */; };
+		1000000000000000000000A2 /* OSLogLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000062 /* OSLogLogger.swift */; };
+		1000000000000000000000A3 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000063 /* RootView.swift */; };
+		1000000000000000000000A4 /* AppShellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000067 /* AppShellTests.swift */; };
+		1000000000000000000000A5 /* LaunchCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000006A /* LaunchCoordinator.swift */; };
+		1000000000000000000000A6 /* LaunchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000006B /* LaunchView.swift */; };
+		1000000000000000000000A7 /* DeepLinkRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000006C /* DeepLinkRouter.swift */; };
+		1000000000000000000000A8 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000006F /* ShareViewController.swift */; };
+		1000000000000000000000B0 /* Domain in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000080 /* Domain */; };
+		1000000000000000000000B1 /* Database in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000081 /* Database */; };
+		1000000000000000000000B2 /* EHNetworking in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000082 /* EHNetworking */; };
+		1000000000000000000000B3 /* ReaderCore in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000083 /* ReaderCore */; };
+		1000000000000000000000B4 /* DownloadCore in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000084 /* DownloadCore */; };
+		1000000000000000000000B5 /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000085 /* Storage */; };
+		1000000000000000000000B6 /* Features in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000086 /* Features */; };
+		1000000000000000000000B7 /* EhViewerShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 100000000000000000000042 /* EhViewerShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		100000000000000000000040 /* EhViewer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EhViewer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		100000000000000000000041 /* EhViewerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EhViewerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		100000000000000000000042 /* EhViewerShare.appex */ = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = EhViewerShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		100000000000000000000060 /* AppShellApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellApp.swift; sourceTree = "<group>"; };
+		100000000000000000000061 /* CompositionRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositionRoot.swift; sourceTree = "<group>"; };
+		100000000000000000000062 /* OSLogLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logging/OSLogLogger.swift; sourceTree = "<group>"; };
+		100000000000000000000063 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		100000000000000000000064 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		100000000000000000000065 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+		100000000000000000000066 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+		100000000000000000000067 /* AppShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellTests.swift; sourceTree = "<group>"; };
+		100000000000000000000068 /* EhViewerKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper.swiftpm; path = EhViewerKit; sourceTree = "<group>"; };
+		100000000000000000000069 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		10000000000000000000006A /* LaunchCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchCoordinator.swift; sourceTree = "<group>"; };
+		10000000000000000000006B /* LaunchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchView.swift; sourceTree = "<group>"; };
+		10000000000000000000006C /* DeepLinkRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLinkRouter.swift; sourceTree = "<group>"; };
+		10000000000000000000006D /* EhViewer.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EhViewer.entitlements; sourceTree = "<group>"; };
+		10000000000000000000006F /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		100000000000000000000070 /* ShareExtension Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		100000000000000000000072 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		100000000000000000000031 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1000000000000000000000B0 /* Domain in Frameworks */,
+				1000000000000000000000B1 /* Database in Frameworks */,
+				1000000000000000000000B2 /* EHNetworking in Frameworks */,
+				1000000000000000000000B3 /* ReaderCore in Frameworks */,
+				1000000000000000000000B4 /* DownloadCore in Frameworks */,
+				1000000000000000000000B5 /* Storage in Frameworks */,
+				1000000000000000000000B6 /* Features in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		100000000000000000000034 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		100000000000000000000036 /* Share Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		100000000000000000000050 /* AppShell */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000060 /* AppShellApp.swift */,
+				100000000000000000000061 /* CompositionRoot.swift */,
+				100000000000000000000062 /* OSLogLogger.swift */,
+				100000000000000000000063 /* RootView.swift */,
+				10000000000000000000006A /* LaunchCoordinator.swift */,
+				10000000000000000000006B /* LaunchView.swift */,
+				10000000000000000000006C /* DeepLinkRouter.swift */,
+				10000000000000000000006D /* EhViewer.entitlements */,
+				100000000000000000000064 /* Info.plist */,
+				100000000000000000000056 /* ShareExtension */,
+			);
+			path = AppShell;
+			sourceTree = "<group>";
+		};
+		100000000000000000000051 /* AppShellTests */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000067 /* AppShellTests.swift */,
+			);
+			path = AppShellTests;
+			sourceTree = "<group>";
+		};
+		100000000000000000000052 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000068 /* EhViewerKit */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		100000000000000000000053 /* Configurations */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000069 /* Base.xcconfig */,
+				100000000000000000000065 /* Debug.xcconfig */,
+				100000000000000000000066 /* Release.xcconfig */,
+			);
+			path = Configurations;
+			sourceTree = "<group>";
+		};
+		100000000000000000000054 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000050 /* AppShell */,
+				100000000000000000000051 /* AppShellTests */,
+				100000000000000000000052 /* Packages */,
+				100000000000000000000053 /* Configurations */,
+				100000000000000000000055 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		100000000000000000000055 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000040 /* EhViewer.app */,
+				100000000000000000000041 /* EhViewerTests.xctest */,
+				100000000000000000000042 /* EhViewerShare.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		100000000000000000000056 /* ShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				10000000000000000000006F /* ShareViewController.swift */,
+				100000000000000000000070 /* ShareExtension Info.plist */,
+				100000000000000000000072 /* ShareExtension.entitlements */,
+			);
+			path = ShareExtension;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		100000000000000000000002 /* EhViewer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 100000000000000000000011 /* Build configuration list for PBXNativeTarget "EhViewer" */;
+			buildPhases = (
+				100000000000000000000030 /* Sources */,
+				100000000000000000000031 /* Frameworks */,
+				100000000000000000000032 /* Resources */,
+				100000000000000000000039 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				100000000000000000000092 /* PBXTargetDependency */,
+			);
+			name = EhViewer;
+			packageProductDependencies = (
+				100000000000000000000080 /* Domain */,
+				100000000000000000000081 /* Database */,
+				100000000000000000000082 /* EHNetworking */,
+				100000000000000000000083 /* ReaderCore */,
+				100000000000000000000084 /* DownloadCore */,
+				100000000000000000000085 /* Storage */,
+				100000000000000000000086 /* Features */,
+			);
+			productName = EhViewer;
+			productReference = 100000000000000000000040 /* EhViewer.app */;
+			productType = "com.apple.product-type.application";
+		};
+		100000000000000000000004 /* EhViewerShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 100000000000000000000013 /* Build configuration list for PBXNativeTarget "EhViewerShare" */;
+			buildPhases = (
+				100000000000000000000038 /* Share Sources */,
+				100000000000000000000036 /* Share Frameworks */,
+				100000000000000000000037 /* Share Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = EhViewerShare;
+			productName = EhViewerShare;
+			productReference = 100000000000000000000042 /* EhViewerShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		100000000000000000000003 /* EhViewerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 100000000000000000000012 /* Build configuration list for PBXNativeTarget "EhViewerTests" */;
+			buildPhases = (
+				100000000000000000000033 /* Sources */,
+				100000000000000000000034 /* Frameworks */,
+				100000000000000000000035 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				100000000000000000000090 /* PBXTargetDependency */,
+			);
+			name = EhViewerTests;
+			productName = EhViewerTests;
+			productReference = 100000000000000000000041 /* EhViewerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		100000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					100000000000000000000002 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					100000000000000000000003 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 100000000000000000000002;
+					};
+					100000000000000000000004 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 100000000000000000000010 /* Build configuration list for PBXProject "EhViewer" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 100000000000000000000054 /* iOS */;
+			packageReferences = (
+				100000000000000000000071 /* XCLocalSwiftPackageReference "EhViewerKit" */,
+			);
+			productRefGroup = 100000000000000000000055 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				100000000000000000000002 /* EhViewer */,
+				100000000000000000000004 /* EhViewerShare */,
+				100000000000000000000003 /* EhViewerTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		100000000000000000000032 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		100000000000000000000035 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		100000000000000000000037 /* Share Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		100000000000000000000030 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1000000000000000000000A0 /* AppShellApp.swift in Sources */,
+				1000000000000000000000A1 /* CompositionRoot.swift in Sources */,
+				1000000000000000000000A2 /* OSLogLogger.swift in Sources */,
+				1000000000000000000000A3 /* RootView.swift in Sources */,
+				1000000000000000000000A5 /* LaunchCoordinator.swift in Sources */,
+				1000000000000000000000A6 /* LaunchView.swift in Sources */,
+				1000000000000000000000A7 /* DeepLinkRouter.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		100000000000000000000038 /* Share Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1000000000000000000000A8 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		100000000000000000000033 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1000000000000000000000A4 /* AppShellTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		100000000000000000000090 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 100000000000000000000002 /* EhViewer */;
+			targetProxy = 100000000000000000000091 /* PBXContainerItemProxy */;
+		};
+		100000000000000000000092 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 100000000000000000000004 /* EhViewerShare */;
+			targetProxy = 100000000000000000000093 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXContainerItemProxy section */
+		100000000000000000000091 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 100000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 100000000000000000000002;
+			remoteInfo = EhViewer;
+		};
+		100000000000000000000093 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 100000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 100000000000000000000004;
+			remoteInfo = EhViewerShare;
+		};
+
+/* Begin PBXCopyFilesBuildPhase section */
+		100000000000000000000039 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				1000000000000000000000B7 /* EhViewerShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+/* End PBXContainerItemProxy section */
+
+/* Begin XCBuildConfiguration section */
+		100000000000000000000020 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000065 /* Debug.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_TESTABILITY = YES;
+				INFOPLIST_FILE = AppShell/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = AppShell/EhViewer.entitlements;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		100000000000000000000021 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000066 /* Release.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				INFOPLIST_FILE = AppShell/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = AppShell/EhViewer.entitlements;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		100000000000000000000022 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000065 /* Debug.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = org.ehviewer.ios.tests;
+				PRODUCT_NAME = EhViewerTests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/EhViewer.app/EhViewer";
+			};
+			name = Debug;
+		};
+		100000000000000000000023 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000066 /* Release.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = org.ehviewer.ios.tests;
+				PRODUCT_NAME = EhViewerTests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/EhViewer.app/EhViewer";
+			};
+			name = Release;
+		};
+		100000000000000000000024 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000065 /* Debug.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = AppShell/ShareExtension/ShareExtension.entitlements;
+				INFOPLIST_FILE = AppShell/ShareExtension/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = org.ehviewer.ios.share;
+				PRODUCT_NAME = EhViewerShare;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		100000000000000000000025 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000066 /* Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = AppShell/ShareExtension/ShareExtension.entitlements;
+				INFOPLIST_FILE = AppShell/ShareExtension/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = org.ehviewer.ios.share;
+				PRODUCT_NAME = EhViewerShare;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		100000000000000000000010 /* Build configuration list for PBXProject "EhViewer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000020 /* Debug */,
+				100000000000000000000021 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		100000000000000000000011 /* Build configuration list for PBXNativeTarget "EhViewer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000020 /* Debug */,
+				100000000000000000000021 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		100000000000000000000012 /* Build configuration list for PBXNativeTarget "EhViewerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000022 /* Debug */,
+				100000000000000000000023 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		100000000000000000000013 /* Build configuration list for PBXNativeTarget "EhViewerShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000024 /* Debug */,
+				100000000000000000000025 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		100000000000000000000071 /* XCLocalSwiftPackageReference "EhViewerKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/EhViewerKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		100000000000000000000080 /* Domain */ = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000071 /* XCLocalSwiftPackageReference "EhViewerKit" */; productName = Domain; };
+		100000000000000000000081 /* Database */ = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000071 /* XCLocalSwiftPackageReference "EhViewerKit" */; productName = Database; };
+		100000000000000000000082 /* EHNetworking */ = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000071 /* XCLocalSwiftPackageReference "EhViewerKit" */; productName = EHNetworking; };
+		100000000000000000000083 /* ReaderCore */ = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000071 /* XCLocalSwiftPackageReference "EhViewerKit" */; productName = ReaderCore; };
+		100000000000000000000084 /* DownloadCore */ = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000071 /* XCLocalSwiftPackageReference "EhViewerKit" */; productName = DownloadCore; };
+		100000000000000000000085 /* Storage */ = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000071 /* XCLocalSwiftPackageReference "EhViewerKit" */; productName = Storage; };
+		100000000000000000000086 /* Features */ = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000071 /* XCLocalSwiftPackageReference "EhViewerKit" */; productName = Features; };
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 100000000000000000000001 /* Project object */;
+}

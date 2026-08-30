@@ -1,0 +1,37 @@
+{
+  "formatVersion": 1,
+  "kind": "download-directory-fixtures",
+  "synthetic": true,
+  "reason": "The Android repository contains no checked-in download directory; samples are derived from the current on-disk format.",
+  "sources": [
+    "app/src/main/java/com/hippo/ehviewer/spider/SpiderInfo.java",
+    "app/src/main/java/com/hippo/ehviewer/spider/SpiderDen.java",
+    "app/src/main/java/com/hippo/ehviewer/spider/GalleryStorageManifest.java",
+    "app/src/main/java/com/hippo/ehviewer/tag/LocalGalleryTagStore.java"
+  ],
+  "conventions": {
+    "metadataFile": ".ehviewer",
+    "metadataVersion": "VERSION2",
+    "storageManifest": ".storage.json",
+    "tagSnapshotExtension": ".extag",
+    "imageFilenamePattern": "%08d.<extension>, one-based page number",
+    "stagingDirectory": ".source-staging"
+  },
+  "fixtures": [
+    {
+      "directory": "Fixtures/Downloads/complete-local-gallery-1363978",
+      "storageType": "local",
+      "expectedPages": 2,
+      "presentImages": ["00000001.jpg", "00000002.jpg"],
+      "scenario": "complete local gallery"
+    },
+    {
+      "directory": "Fixtures/Downloads/incomplete-smb-gallery-1366222",
+      "storageType": "smb",
+      "storageProfileId": "fixture-smb-profile",
+      "expectedPages": 3,
+      "presentImages": ["00000001.jpg"],
+      "scenario": "incomplete SMB gallery with source staging directory"
+    }
+  ]
+}
