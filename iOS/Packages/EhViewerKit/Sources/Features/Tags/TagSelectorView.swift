@@ -3,6 +3,8 @@ import SwiftUI
 
 public struct TagSelectorView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var draft: Set<String>
     @State private var expandedGroups: Set<String>
     @State private var showsTranslations: Bool
@@ -29,7 +31,7 @@ public struct TagSelectorView: View {
         NavigationStack {
             List {
                 if !draft.isEmpty {
-                    Section("已选择") {
+                    Section {
                         ScrollView(.horizontal) {
                             HStack(spacing: 8) {
                                 ForEach(draft.sorted(), id: \.self) { tag in
@@ -39,11 +41,15 @@ public struct TagSelectorView: View {
                             .padding(.vertical, 4)
                         }
                         .scrollIndicators(.hidden)
+                    } header: {
+                        AppText(.tagsSelected)
                     }
                 }
 
                 Section {
-                    Toggle("显示本地译名", isOn: $showsTranslations)
+                    Toggle(isOn: $showsTranslations) {
+                        AppText(.tagsShowTranslations)
+                    }
                 }
 
                 ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
@@ -51,7 +57,13 @@ public struct TagSelectorView: View {
                     DisclosureGroup(
                         isExpanded: binding(for: id),
                         content: {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
+                            LazyVGrid(
+                                columns: [GridItem(
+                                    .adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 210 : 130),
+                                    spacing: 8
+                                )],
+                                spacing: 8
+                            ) {
                                 ForEach(group.tags, id: \.self) { tag in
                                     tagButton(tag)
                                 }
@@ -60,7 +72,7 @@ public struct TagSelectorView: View {
                         },
                         label: {
                             HStack {
-                                Text(group.groupName ?? "未分类")
+                                Text(groupTitle(group))
                                 Spacer()
                                 Text("\(group.count)")
                                     .font(.caption)
@@ -70,24 +82,32 @@ public struct TagSelectorView: View {
                     )
                 }
             }
-            .navigationTitle("选择标签")
+            .navigationTitle(AppLocalization.string(.tagsTitle, locale: locale))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button(AppLocalization.string(.actionCancel, locale: locale)) { dismiss() }
                 }
                 ToolbarItem {
                     Menu {
-                        Button("展开全部") {
+                        Button(AppLocalization.string(.tagsExpandAll, locale: locale)) {
                             expandedGroups = Set(groups.indices.map { Self.groupID(groups[$0], index: $0) })
                         }
-                        Button("折叠全部") { expandedGroups.removeAll() }
-                        Button("清空选择") { draft.removeAll() }
+                        Button(AppLocalization.string(.tagsCollapseAll, locale: locale)) {
+                            expandedGroups.removeAll()
+                        }
+                        Button(AppLocalization.string(.tagsClearSelection, locale: locale)) {
+                            draft.removeAll()
+                        }
                     } label: {
-                        Label("更多", systemImage: "ellipsis.circle")
+                        Label {
+                            AppText(.actionMore)
+                        } icon: {
+                            Image(systemName: "ellipsis.circle")
+                        }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("确认搜索") {
+                    Button(AppLocalization.string(.actionConfirmSearch, locale: locale)) {
                         onApply(draft)
                         dismiss()
                     }
@@ -109,12 +129,12 @@ public struct TagSelectorView: View {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                 VStack(alignment: .leading, spacing: 1) {
                     Text(displayName(for: tag))
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     if showsTranslations, let translation = translations[tag], translation != tag {
                         Text(tag)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     }
                 }
                 Spacer(minLength: 0)
@@ -130,6 +150,12 @@ public struct TagSelectorView: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(displayName(for: tag))
+        .accessibilityValue(AppLocalization.string(
+            selected ? .tagsSelectedValue : .tagsNotSelectedValue,
+            locale: locale
+        ))
     }
 
     private func selectedChip(_ tag: String) -> some View {
@@ -141,15 +167,32 @@ public struct TagSelectorView: View {
                 Image(systemName: "xmark.circle.fill")
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(AppLocalization.format(
+                .accessibilityRemoveTag,
+                locale: locale,
+                displayName(for: tag)
+            ))
         }
         .font(.caption)
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(Color.accentColor.opacity(0.13), in: Capsule())
+        .accessibilityElement(children: .contain)
     }
 
     private func displayName(for tag: String) -> String {
         showsTranslations ? (translations[tag] ?? tag) : tag
+    }
+
+    private func groupTitle(_ group: GalleryTagGroup) -> String {
+        switch group.groupName?.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "语言": AppLocalization.string(.tagsGroupLanguage, locale: locale)
+        case "女性": AppLocalization.string(.tagsGroupFemale, locale: locale)
+        case "男性": AppLocalization.string(.tagsGroupMale, locale: locale)
+        case "类别": AppLocalization.string(.tagsGroupCategory, locale: locale)
+        case "其他": AppLocalization.string(.tagsGroupOther, locale: locale)
+        default: group.groupName ?? AppLocalization.string(.tagsUncategorized, locale: locale)
+        }
     }
 
     private func binding(for id: String) -> Binding<Bool> {

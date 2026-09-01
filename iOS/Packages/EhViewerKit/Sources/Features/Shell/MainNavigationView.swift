@@ -37,26 +37,49 @@ public enum MainNavigationItem: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    public var localizationKey: AppLocalizationKey {
+        switch self {
+        case .search: .navSearch
+        case .home: .navHome
+        case .subscriptions: .navSubscriptions
+        case .popular: .navPopular
+        case .topLists: .navTopLists
+        case .favorites: .navFavorites
+        case .bookmarks: .navBookmarks
+        case .history: .navHistory
+        case .blacklist: .navBlacklist
+        case .filterRules: .navFilterRules
+        case .downloads: .navDownloads
+        case .settings: .navSettings
+        }
+    }
+
+    public func localizedTitle(locale: Locale = .current) -> String {
+        AppLocalization.string(localizationKey, locale: locale)
+    }
+
     public var systemImage: String {
         switch self {
-        case .search: "magnifyingglass"
-        case .home: "house"
-        case .subscriptions: "dot.radiowaves.left.and.right"
-        case .popular: "flame"
-        case .topLists: "chart.bar.xaxis"
-        case .favorites: "star"
-        case .bookmarks: "bookmark"
-        case .history: "clock"
-        case .blacklist: "person.crop.circle.badge.xmark"
-        case .filterRules: "line.3.horizontal.decrease.circle"
-        case .downloads: "arrow.down.circle"
-        case .settings: "gearshape"
+        case .search: AppIcon.search.systemName
+        case .home: AppIcon.home.systemName
+        case .subscriptions: AppIcon.subscriptions.systemName
+        case .popular: AppIcon.popular.systemName
+        case .topLists: AppIcon.topLists.systemName
+        case .favorites: AppIcon.favorites.systemName
+        case .bookmarks: AppIcon.bookmarks.systemName
+        case .history: AppIcon.history.systemName
+        case .blacklist: AppIcon.blacklist.systemName
+        case .filterRules: AppIcon.filterRules.systemName
+        case .downloads: AppIcon.downloads.systemName
+        case .settings: AppIcon.settings.systemName
         }
     }
 }
 
 /// The top-level navigation shell. NavigationSplitView collapses to a compact stack on iPhone.
 public struct MainNavigationView: View {
+    @Environment(\.locale) private var locale
+
     @Binding private var selection: MainNavigationItem?
     @Binding private var pendingExternalRoute: ExternalEntryRoute?
     @ObservedObject private var themeStore: ThemeStore
@@ -173,9 +196,13 @@ public struct MainNavigationView: View {
                         destination(for: selection)
                     } else {
                         ContentUnavailableView {
-                            Label("选择一个页面", systemImage: "sidebar.left")
+                            Label {
+                                AppText(.navSelectPage)
+                            } icon: {
+                                Image(systemName: "sidebar.left")
+                            }
                         } description: {
-                            Text("从侧栏选择要浏览的内容。")
+                            AppText(.navSelectPageDescription)
                         }
                     }
                 }
@@ -203,21 +230,25 @@ public struct MainNavigationView: View {
 
     private var sidebar: some View {
         List(selection: $selection) {
-            Section("浏览") {
+            Section {
                 navigationRow(.search)
                 navigationRow(.home)
                 navigationRow(.subscriptions)
                 navigationRow(.popular)
                 navigationRow(.topLists)
+            } header: {
+                AppText(.navBrowse)
             }
 
-            Section("资料库") {
+            Section {
                 navigationRow(.favorites)
                 navigationRow(.bookmarks)
                 navigationRow(.history)
                 navigationRow(.blacklist)
                 navigationRow(.filterRules)
                 navigationRow(.downloads)
+            } header: {
+                AppText(.navLibrary)
             }
 
             Section {
@@ -228,10 +259,16 @@ public struct MainNavigationView: View {
         .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
         .toolbar {
             ToolbarItem {
-                Button("从剪贴板打开", systemImage: "doc.on.clipboard") {
+                Button {
                     onOpenClipboard()
+                } label: {
+                    Label {
+                        AppText(.navClipboard)
+                    } icon: {
+                        Image(systemName: AppIcon.clipboard.systemName)
+                    }
                 }
-                .accessibilityLabel("从剪贴板打开链接")
+                .accessibilityLabel(AppLocalization.string(.navClipboard, locale: locale))
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -248,7 +285,11 @@ public struct MainNavigationView: View {
     }
 
     private func navigationRow(_ item: MainNavigationItem) -> some View {
-        Label(item.title, systemImage: item.systemImage)
+        Label {
+            AppText(item.localizationKey)
+        } icon: {
+            Image(systemName: item.systemImage)
+        }
             .tag(item)
     }
 
@@ -278,7 +319,7 @@ public struct MainNavigationView: View {
             if authentication.isSignedIn {
                 galleryPage(source: .subscriptions)
             } else {
-                loginRequiredPage(title: item.title)
+                loginRequiredPage(title: item.localizedTitle(locale: locale))
             }
         case .popular:
             galleryPage(source: .popular)

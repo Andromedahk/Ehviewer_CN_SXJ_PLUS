@@ -18,6 +18,19 @@ public enum AppTheme: String, CaseIterable, Codable, Hashable, Sendable {
         }
     }
 
+    public var localizationKey: AppLocalizationKey {
+        switch self {
+        case .automatic: .themeSystem
+        case .light: .themeLight
+        case .dark: .themeDark
+        case .black: .themeBlack
+        }
+    }
+
+    public func localizedTitle(locale: Locale = .current) -> String {
+        AppLocalization.string(localizationKey, locale: locale)
+    }
+
     public var colorScheme: ColorScheme? {
         switch self {
         case .automatic: nil

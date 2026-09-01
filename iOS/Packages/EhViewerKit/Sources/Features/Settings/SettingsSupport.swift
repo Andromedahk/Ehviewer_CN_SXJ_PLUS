@@ -17,6 +17,7 @@ public enum ThumbnailSizeSetting: String, CaseIterable, Codable, Hashable, Senda
         case .large: "大"
         }
     }
+
 }
 
 public enum ThumbnailResolutionSetting: String, CaseIterable, Codable, Hashable, Sendable {
@@ -62,6 +63,10 @@ public enum AppLanguageSetting: String, CaseIterable, Codable, Hashable, Sendabl
         case .hongKongTraditional: "繁體中文（香港）"
         case .taiwanTraditional: "繁體中文（台灣）"
         }
+    }
+
+    public func localizedTitle(locale: Locale = .current) -> String {
+        self == .system ? AppLocalization.string(.themeSystem, locale: locale) : title
     }
 }
 

@@ -5,6 +5,7 @@ import SwiftUI
 /// live filter sheet so a search is only changed after the user confirms it.
 public struct CategoryPicker: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @State private var draft: Set<GalleryCategory>
 
     private let onApply: (Set<GalleryCategory>) -> Void
@@ -22,27 +23,44 @@ public struct CategoryPicker: View {
             List {
                 Section {
                     ForEach(GalleryCategory.allCases, id: \.self) { category in
-                        Toggle(category.searchTitle, isOn: binding(for: category))
+                        Toggle(isOn: binding(for: category)) {
+                            Label {
+                                Text(AppLocalization.string(
+                                    GalleryCategoryPresentation.localizationKey(for: category),
+                                    locale: locale
+                                ))
+                            } icon: {
+                                Image(systemName: GalleryCategoryPresentation.systemImage(for: category))
+                            }
+                        }
                     }
                 } footer: {
-                    Text("已选择 " + String(draft.count) + " 个分类")
+                    Text(AppLocalization.format(.categorySelected, locale: locale, draft.count))
                 }
             }
-            .navigationTitle("选择分类")
+            .navigationTitle(AppLocalization.string(.categoryChoose, locale: locale))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                        Button(AppLocalization.string(.actionCancel, locale: locale)) { dismiss() }
                 }
                 ToolbarItem {
                     Menu {
-                        Button("全选") { draft = Set(GalleryCategory.allCases) }
-                        Button("全部清空") { draft.removeAll() }
+                        Button(AppLocalization.string(.actionAll, locale: locale)) {
+                            draft = Set(GalleryCategory.allCases)
+                        }
+                        Button(AppLocalization.string(.actionClearAll, locale: locale)) {
+                            draft.removeAll()
+                        }
                     } label: {
-                        Label("选择", systemImage: "checklist")
+                        Label {
+                            AppText(.actionSelect)
+                        } icon: {
+                            Image(systemName: "checklist")
+                        }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("应用") {
+                    Button(AppLocalization.string(.actionApply, locale: locale)) {
                         onApply(draft)
                         dismiss()
                     }
@@ -62,22 +80,5 @@ public struct CategoryPicker: View {
                 }
             }
         )
-    }
-}
-
-private extension GalleryCategory {
-    var searchTitle: String {
-        switch self {
-        case .misc: "其他"
-        case .doujinshi: "同人志"
-        case .manga: "漫画"
-        case .artistCG: "画师 CG"
-        case .gameCG: "游戏 CG"
-        case .imageSet: "图集"
-        case .cosplay: "Cosplay"
-        case .asianPorn: "亚洲写真"
-        case .nonH: "非 H"
-        case .western: "西方"
-        }
     }
 }

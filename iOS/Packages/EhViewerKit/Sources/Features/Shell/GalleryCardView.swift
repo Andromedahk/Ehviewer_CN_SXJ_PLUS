@@ -2,6 +2,9 @@ import Domain
 import SwiftUI
 
 public struct GalleryCardView: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     public enum Layout: Sendable {
         case list
         case grid
@@ -39,21 +42,33 @@ public struct GalleryCardView: View {
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
-        .accessibilityLabel(gallery.title ?? "未命名图库")
-        .accessibilityHint("打开图库详情")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(displayTitle)
+        .accessibilityValue(accessibilityMetadata)
+        .accessibilityHint(AppLocalization.string(.galleryOpenDetail, locale: locale))
     }
 
     @ViewBuilder
     private var cardContent: some View {
         switch layout {
         case .list:
-            HStack(alignment: .top, spacing: 12) {
-                if showsThumbnail {
-                    thumbnail(width: 82, height: thumbnailHeight(for: .list))
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 12) {
+                    if showsThumbnail {
+                        thumbnail(width: nil, height: thumbnailHeight(for: .list) * 1.35)
+                    }
+                    metadata
                 }
-                metadata
+                .padding(.vertical, 8)
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    if showsThumbnail {
+                        thumbnail(width: 82, height: thumbnailHeight(for: .list))
+                    }
+                    metadata
+                }
+                .padding(.vertical, 6)
             }
-            .padding(.vertical, 6)
         case .grid:
             VStack(alignment: .leading, spacing: 8) {
                 if showsThumbnail {
@@ -110,14 +125,14 @@ public struct GalleryCardView: View {
             if showsTitle {
                 Text(displayTitle)
                     .font(layout == .grid ? .subheadline.weight(.semibold) : .headline)
-                    .lineLimit(layout == .grid ? 2 : 3)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (layout == .grid ? 2 : 3))
                     .multilineTextAlignment(.leading)
             }
 
             HStack(spacing: 6) {
-                Text(GalleryCategoryPresentation.title(for: gallery.category))
+                Text(GalleryCategoryPresentation.title(for: gallery.category, locale: locale))
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(GalleryCategoryPresentation.foregroundColor(for: gallery.category))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(
@@ -142,10 +157,18 @@ public struct GalleryCardView: View {
 
             HStack(spacing: 8) {
                 if showsPageCount, showPageCountSetting, gallery.pages > 0 {
-                    Label("\(gallery.pages) 页", systemImage: "book.pages")
+                    Label {
+                        Text(AppLocalization.format(.galleryPages, locale: locale, gallery.pages))
+                    } icon: {
+                        Image(systemName: AppIcon.reader.systemName)
+                    }
                 }
                 if gallery.rating > 0 {
-                    Label(String(format: "%.1f", gallery.rating), systemImage: "star.fill")
+                    Label {
+                        Text(AppLocalization.format(.galleryRating, locale: locale, gallery.rating))
+                    } icon: {
+                        Image(systemName: "star.fill")
+                    }
                         .foregroundStyle(.orange)
                 }
             }
@@ -183,7 +206,35 @@ public struct GalleryCardView: View {
         if showsJapaneseTitle, let titleJpn = gallery.titleJpn, !titleJpn.isEmpty {
             return titleJpn
         }
-        return gallery.title ?? "未命名图库"
+        return gallery.title ?? AppLocalization.string(.galleryUntitled, locale: locale)
+    }
+
+    private var accessibilityMetadata: String {
+        var values = [
+            AppLocalization.format(
+                .accessibilityCategory,
+                locale: locale,
+                GalleryCategoryPresentation.title(for: gallery.category, locale: locale)
+            )
+        ]
+        if gallery.pages > 0 {
+            values.append(AppLocalization.format(.galleryPages, locale: locale, gallery.pages))
+        }
+        if gallery.rating > 0 {
+            values.append(AppLocalization.format(.galleryRating, locale: locale, gallery.rating))
+        }
+        if gallery.spanIndex > 0, gallery.pages > 0 {
+            values.append(AppLocalization.format(
+                .galleryReadProgress,
+                locale: locale,
+                gallery.spanIndex,
+                gallery.pages
+            ))
+        }
+        if !displayTags.isEmpty {
+            values.append(displayTags.prefix(3).joined(separator: ", "))
+        }
+        return values.joined(separator: ", ")
     }
 
     private func thumbnailHeight(for layout: Layout) -> CGFloat {
@@ -196,49 +247,22 @@ public struct GalleryCardView: View {
     }
 }
 
-private enum GalleryCategoryPresentation {
-    static func title(for value: Int) -> String {
-        switch value {
-        case 0x001: "其他"
-        case 0x002: "同人志"
-        case 0x004: "漫画"
-        case 0x008: "画师 CG"
-        case 0x010: "游戏 CG"
-        case 0x020: "图集"
-        case 0x040: "Cosplay"
-        case 0x080: "亚洲写真"
-        case 0x100: "非 H"
-        case 0x200: "西方"
-        default: "未知"
-        }
-    }
-
-    static func color(for value: Int) -> Color {
-        switch value {
-        case 0x001: .gray
-        case 0x002: .red
-        case 0x004: .orange
-        case 0x008: .yellow.opacity(0.85)
-        case 0x010: .green
-        case 0x020: .mint
-        case 0x040: .cyan
-        case 0x080: .blue
-        case 0x100: .indigo
-        case 0x200: .purple
-        default: .secondary
-        }
-    }
-}
-
 private struct ReadProgressView: View {
+    @Environment(\.locale) private var locale
+
     let gallery: Gallery
 
     var body: some View {
         if gallery.pages > 0, gallery.spanIndex > 0 {
-            ProgressView(value: Double(gallery.spanIndex), total: Double(gallery.pages))
+                ProgressView(value: Double(gallery.spanIndex), total: Double(gallery.pages))
                 .tint(.accentColor)
-                .accessibilityLabel("阅读进度")
-                .accessibilityValue("第 \(gallery.spanIndex) 页，共 \(gallery.pages) 页")
+                .accessibilityLabel(AppLocalization.string(.accessibilityGalleryProgress, locale: locale))
+                .accessibilityValue(AppLocalization.format(
+                    .galleryReadProgress,
+                    locale: locale,
+                    gallery.spanIndex,
+                    gallery.pages
+                ))
         }
     }
 }

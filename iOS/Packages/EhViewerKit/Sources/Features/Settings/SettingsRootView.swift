@@ -5,6 +5,8 @@ import SwiftUI
 /// The shell-level settings hierarchy. Each child owns only its form state; persistence remains
 /// in the shared AppSettingsStore so other features can observe the same choices.
 public struct SettingsRootView: View {
+    @Environment(\.locale) private var locale
+
     @ObservedObject private var themeStore: ThemeStore
     @ObservedObject private var settings: AppSettingsStore
     private let smbStorage: (any SMBStorageManaging)?
@@ -46,19 +48,31 @@ public struct SettingsRootView: View {
                 NavigationLink {
                     AppearanceSettingsView(themeStore: themeStore, settings: settings)
                 } label: {
-                    Label("首页与外观", systemImage: "paintbrush")
+                    Label {
+                        AppText(.settingsHomeAppearance)
+                    } icon: {
+                        Image(systemName: "paintbrush")
+                    }
                 }
 
                 NavigationLink {
                     LanguageSettingsView(settings: settings)
                 } label: {
-                    Label("语言", systemImage: "character")
+                    Label {
+                        AppText(.settingsLanguage)
+                    } icon: {
+                        Image(systemName: "character")
+                    }
                 }
 
                 NavigationLink {
                     ReaderSettingsView(settings: settings)
                 } label: {
-                    Label("阅读", systemImage: "book.pages")
+                    Label {
+                        AppText(.settingsReader)
+                    } icon: {
+                        Image(systemName: AppIcon.reader.systemName)
+                    }
                 }
 
                 NavigationLink {
@@ -71,7 +85,11 @@ public struct SettingsRootView: View {
                         galleryArchive: galleryArchive
                     )
                 } label: {
-                    Label("下载", systemImage: "arrow.down.circle")
+                    Label {
+                        AppText(.settingsDownloads)
+                    } icon: {
+                        Image(systemName: AppIcon.downloads.systemName)
+                    }
                 }
             }
 
@@ -79,7 +97,11 @@ public struct SettingsRootView: View {
                 NavigationLink {
                     PrivacySettingsView(settings: settings, authenticator: authenticator)
                 } label: {
-                    Label("隐私", systemImage: "hand.raised")
+                    Label {
+                        AppText(.settingsPrivacy)
+                    } icon: {
+                        Image(systemName: AppIcon.privacy.systemName)
+                    }
                 }
 
                 NavigationLink {
@@ -88,33 +110,47 @@ public struct SettingsRootView: View {
                         onApply: onApplyNetworkSettings
                     )
                 } label: {
-                    Label("网络与高级", systemImage: "network")
+                    Label {
+                        AppText(.settingsNetwork)
+                    } icon: {
+                        Image(systemName: AppIcon.network.systemName)
+                    }
                 }
 
                 if let lanMigration {
                     NavigationLink {
                         LANMigrationView(controller: lanMigration)
                     } label: {
-                        Label("Wi-Fi 数据迁移", systemImage: "iphone.and.arrow.forward")
+                        Label {
+                            AppText(.settingsWiFiMigration)
+                        } icon: {
+                            Image(systemName: AppIcon.migration.systemName)
+                        }
                     }
                 }
 
                 NavigationLink {
                     PlaceholderSettingsView(
-                        title: "关于",
+                        title: AppLocalization.string(.settingsAbout, locale: locale),
                         systemImage: "info.circle",
                         message: "版本、许可和项目链接将在此处统一管理。"
                     )
                 } label: {
-                    Label("关于", systemImage: "info.circle")
+                    Label {
+                        AppText(.settingsAbout)
+                    } icon: {
+                        Image(systemName: "info.circle")
+                    }
                 }
             }
         }
-        .navigationTitle("设置")
+        .navigationTitle(AppLocalization.string(.settingsTitle, locale: locale))
     }
 }
 
 public struct AppearanceSettingsView: View {
+    @Environment(\.locale) private var locale
+
     @ObservedObject private var themeStore: ThemeStore
     @ObservedObject private var settings: AppSettingsStore
 
@@ -125,10 +161,14 @@ public struct AppearanceSettingsView: View {
 
     public var body: some View {
         Form {
-            Section("外观") {
-                Picker("主题", selection: themeBinding) {
+            Section {
+                Picker(AppLocalization.string(.settingsTheme, locale: locale), selection: themeBinding) {
                     ForEach(AppTheme.allCases, id: \.self) { theme in
-                        Label(theme.title, systemImage: icon(for: theme))
+                        Label {
+                            Text(theme.localizedTitle(locale: locale))
+                        } icon: {
+                            Image(systemName: icon(for: theme))
+                        }
                             .tag(theme)
                     }
                 }
@@ -139,9 +179,11 @@ public struct AppearanceSettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+            } header: {
+                AppText(.settingsAppearance)
             }
 
-            Section("标题与列表") {
+            Section {
                 Toggle("显示标题", isOn: binding(get: \.showTitles, set: settings.setShowTitles))
                 Toggle(
                     "同时显示日文标题",
@@ -152,7 +194,11 @@ public struct AppearanceSettingsView: View {
                     selection: binding(get: \.displayMode, set: settings.setDisplayMode)
                 ) {
                     ForEach(GalleryDisplayMode.allCases, id: \.self) { mode in
-                        Label(mode.title, systemImage: mode.systemImage)
+                        Label {
+                            Text(mode.localizedTitle(locale: locale))
+                        } icon: {
+                            Image(systemName: mode.systemImage)
+                        }
                             .tag(mode)
                     }
                 }
@@ -165,9 +211,11 @@ public struct AppearanceSettingsView: View {
                     "显示图库页数",
                     isOn: binding(get: \.showGalleryPages, set: settings.setShowGalleryPages)
                 )
+            } header: {
+                AppText(.settingsTitleAndList)
             }
 
-            Section("缩略图") {
+            Section {
                 Toggle(
                     "显示缩略图",
                     isOn: binding(get: \.showThumbnails, set: settings.setShowThumbnails)
@@ -191,18 +239,22 @@ public struct AppearanceSettingsView: View {
                         Text(resolution.title).tag(resolution)
                     }
                 }
+            } header: {
+                AppText(.settingsThumbnails)
             }
 
-            Section("系统外观") {
+            Section {
                 HStack {
                     Label("当前系统主题", systemImage: "circle.lefthalf.filled")
                     Spacer()
                     Text("由系统决定")
                         .foregroundStyle(.secondary)
                 }
+            } header: {
+                AppText(.settingsSystemAppearance)
             }
         }
-        .navigationTitle("首页与外观")
+        .navigationTitle(AppLocalization.string(.settingsHomeAppearance, locale: locale))
     }
 
     private var themeBinding: Binding<AppTheme> {
@@ -235,6 +287,8 @@ public struct AppearanceSettingsView: View {
 }
 
 public struct LanguageSettingsView: View {
+    @Environment(\.locale) private var locale
+
     @ObservedObject private var settings: AppSettingsStore
 
     public init(settings: AppSettingsStore) {
@@ -243,28 +297,34 @@ public struct LanguageSettingsView: View {
 
     public var body: some View {
         Form {
-            Section("应用语言") {
+            Section {
                 Picker(
-                    "界面语言",
+                    AppLocalization.string(.settingsInterfaceLanguage, locale: locale),
                     selection: binding(get: \.language, set: settings.setLanguage)
                 ) {
                     ForEach(AppLanguageSetting.allCases, id: \.self) { language in
-                        Text(language.title).tag(language)
+                        Text(language.localizedTitle(locale: locale)).tag(language)
                     }
                 }
                 .pickerStyle(.inline)
+            } header: {
+                AppText(.settingsLanguage)
             }
 
             Section {
                 Label(
-                    "已选择 \(settings.language.title)。已有页面会逐步使用统一的本地化资源。",
+                    AppLocalization.format(
+                        .settingsLanguageSelected,
+                        locale: locale,
+                        settings.language.title
+                    ),
                     systemImage: "globe"
                 )
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("语言")
+        .navigationTitle(AppLocalization.string(.settingsLanguage, locale: locale))
     }
 
     private func binding<Value>(

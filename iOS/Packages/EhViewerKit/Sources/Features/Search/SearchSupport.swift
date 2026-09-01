@@ -125,7 +125,9 @@ public enum SearchTagCatalog {
         GalleryTagGroup(groupName: "其他", tags: ["mixed:group", "other:original", "reclass:artbook"])
     ]
 
-    public static let localTranslations: [String: String] = [
+    public static let localTranslations: [String: String] = {
+        var values = TagTranslationCatalog.bundled.translations
+        values.merge([
         "language:chinese": "中文",
         "language:english": "英文",
         "language:japanese": "日文",
@@ -142,5 +144,7 @@ public enum SearchTagCatalog {
         "mixed:group": "群体",
         "other:original": "原创",
         "reclass:artbook": "画集"
-    ]
+        ], uniquingKeysWith: { current, _ in current })
+        return values
+    }()
 }

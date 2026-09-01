@@ -4,6 +4,7 @@ import PackageDescription
 
 let package = Package(
     name: "EhViewerKit",
+    defaultLocalization: "en",
     platforms: [
         .iOS(.v17),
         .macOS(.v14)
@@ -71,7 +72,8 @@ let package = Package(
         .target(
             name: "Features",
             dependencies: ["Domain", "EHNetworking", "ReaderCore", "DownloadCore"],
-            path: "Sources/Features"
+            path: "Sources/Features",
+            resources: [.process("Resources")]
         ),
         .testTarget(
             name: "DomainTests",

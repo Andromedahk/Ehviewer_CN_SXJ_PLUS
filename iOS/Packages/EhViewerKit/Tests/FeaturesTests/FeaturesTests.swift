@@ -60,6 +60,43 @@ final class FeaturesTests: XCTestCase {
         XCTAssertTrue(AppTheme.black.usesPureBlackBackground)
     }
 
+    func testMigratedResourcesCoverLanguagesIconsCategoriesAndTagTranslations() {
+        XCTAssertEqual(
+            AppLocalization.string(.navHome, locale: Locale(identifier: "en")),
+            "Home"
+        )
+        XCTAssertEqual(
+            AppLocalization.string(.navHome, locale: Locale(identifier: "zh-TW")),
+            "首頁"
+        )
+        XCTAssertEqual(
+            AppLocalization.string(.categoryDoujinshi, locale: Locale(identifier: "ja")),
+            "同人誌"
+        )
+        XCTAssertEqual(AppIcon.downloads.systemName, "arrow.down.circle")
+        XCTAssertEqual(AppIcon.downloads.androidResourceName, "v_download_x24")
+        XCTAssertEqual(
+            GalleryCategoryPresentation.androidColorHex(for: GalleryCategory.doujinshi.rawValue),
+            "#F44336"
+        )
+        XCTAssertEqual(
+            GalleryCategoryPresentation.title(
+                for: GalleryCategory.manga.rawValue,
+                locale: Locale(identifier: "en")
+            ),
+            "MANGA"
+        )
+        XCTAssertEqual(TagTranslationCatalog.bundled.localeIdentifier, "zh-Hans")
+        XCTAssertEqual(
+            TagTranslationCatalog.bundled.translation(namespace: "female", tag: "big breasts"),
+            "巨乳"
+        )
+        XCTAssertEqual(
+            TagTranslationCatalog.bundled.namespaceTitle("language"),
+            "语言"
+        )
+    }
+
     func testErrorPresenterMapsDomainErrorWithoutExposingImplementationDetails() {
         let presentation = ErrorPresenter.presentation(for: .network(.timeout))
 

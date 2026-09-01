@@ -12,6 +12,17 @@ public enum GalleryDisplayMode: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    public var localizationKey: AppLocalizationKey {
+        switch self {
+        case .list: .displayList
+        case .grid: .displayGrid
+        }
+    }
+
+    public func localizedTitle(locale: Locale = .current) -> String {
+        AppLocalization.string(localizationKey, locale: locale)
+    }
+
     public var systemImage: String {
         switch self {
         case .list: "list.bullet"
@@ -29,6 +40,9 @@ public enum GalleryListState: Equatable, Sendable {
 
 /// Shared list/grid container used by home, subscriptions, popular, favorites and history.
 public struct GalleryListView: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     private let state: GalleryListState
     private let displayMode: GalleryDisplayMode
     private let showsReadProgress: Bool
@@ -91,13 +105,19 @@ public struct GalleryListView: View {
     private var content: some View {
         switch state {
         case .loading:
-            ProgressView("正在加载…")
+            ProgressView(AppLocalization.string(.actionLoading, locale: locale))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .empty:
             ContentUnavailableView {
-                Label(emptyTitle, systemImage: "books.vertical")
+                Label {
+                    Text(emptyTitle)
+                } icon: {
+                    Image(systemName: "books.vertical")
+                }
             } description: {
-                Text(emptyMessage)
+                Text(emptyMessage.isEmpty
+                    ? AppLocalization.string(.galleryRefreshHint, locale: locale)
+                    : emptyMessage)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case let .failed(error):
@@ -105,9 +125,15 @@ public struct GalleryListView: View {
         case let .content(galleries):
             if galleries.isEmpty {
                 ContentUnavailableView {
-                    Label(emptyTitle, systemImage: "books.vertical")
+                    Label {
+                        Text(emptyTitle)
+                    } icon: {
+                        Image(systemName: "books.vertical")
+                    }
                 } description: {
-                    Text(emptyMessage)
+                    Text(emptyMessage.isEmpty
+                        ? AppLocalization.string(.galleryRefreshHint, locale: locale)
+                        : emptyMessage)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -139,7 +165,10 @@ public struct GalleryListView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
+                        columns: [GridItem(
+                            .adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 150),
+                            spacing: 12
+                        )],
                         spacing: 12
                     ) {
                         ForEach(galleries, id: \.gid) { gallery in
@@ -163,7 +192,7 @@ public struct GalleryListView: View {
     @ViewBuilder
     private var paginationFooter: some View {
         if isLoadingMore {
-            ProgressView("正在加载更多…")
+            ProgressView(AppLocalization.string(.actionLoadingMore, locale: locale))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
         } else if let paginationError {
@@ -173,7 +202,7 @@ public struct GalleryListView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("重试加载更多") {
+                Button(AppLocalization.string(.actionRetry, locale: locale)) {
                     Task { await onLoadMore() }
                 }
                 .buttonStyle(.bordered)
@@ -187,7 +216,7 @@ public struct GalleryListView: View {
                 .task {
                     await onLoadMore()
                 }
-                .accessibilityLabel("加载更多图库")
+                .accessibilityLabel(AppLocalization.string(.actionLoadingMore, locale: locale))
         }
     }
 }

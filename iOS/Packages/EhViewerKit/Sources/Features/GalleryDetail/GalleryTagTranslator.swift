@@ -1,12 +1,16 @@
 import Foundation
 
 public struct GalleryTagTranslator: Sendable {
-    public init() {}
+    private let catalog: TagTranslationCatalog
+
+    public init(catalog: TagTranslationCatalog = .bundled) {
+        self.catalog = catalog
+    }
 
     public func namespaceTitle(_ namespace: String?) -> String {
         guard let namespace else { return "标签" }
         let normalized = namespace.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return Self.namespaceTitles[normalized] ?? namespace
+        return catalog.namespaceTitle(normalized) ?? Self.namespaceTitles[normalized] ?? namespace
     }
 
     public func translation(namespace: String?, tag: String) -> String? {
@@ -19,7 +23,9 @@ public struct GalleryTagTranslator: Sendable {
         } else {
             key = normalizedTag
         }
-        return Self.translations[key] ?? Self.translations[normalizedTag]
+        return catalog.translation(namespace: namespace, tag: normalizedTag)
+            ?? Self.translations[key]
+            ?? Self.translations[normalizedTag]
     }
 
     private static let namespaceTitles: [String: String] = [
