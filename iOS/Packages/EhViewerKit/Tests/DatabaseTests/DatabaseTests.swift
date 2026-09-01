@@ -16,6 +16,85 @@ final class DatabaseTests: XCTestCase {
         XCTAssertEqual(DatabaseModule.name, "Database")
     }
 
+    func testMigrationSnapshotIncludesCommittedWALStateInOneSQLiteFile() async throws {
+        let sourceURL = try makeTemporaryDatabaseURL()
+        let destinationURL = sourceURL.deletingLastPathComponent()
+            .appendingPathComponent("migration.db")
+        let writer = try DatabaseWriter(url: sourceURL)
+        try await writer.upsertDownload(makeDownload(gid: 8_808, title: "Snapshot row"))
+
+        try await writer.exportMigrationSnapshot(to: destinationURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destinationURL.path + "-wal"))
+
+        let restored = try DatabaseWriter(url: destinationURL)
+        let restoredDownload = try await restored.download(gid: 8_808)
+        let restoredVersion = try await restored.schemaVersion()
+        XCTAssertEqual(restoredDownload?.title, "Snapshot row")
+        XCTAssertEqual(restoredVersion, DatabaseModule.schemaVersion)
+    }
+
+    func testAndroidWiFiDataHandImportsLegacySearchLabelsDownloadAndFavorite() async throws {
+        let writer = DatabaseWriter()
+        let importer = AndroidWiFiDataImporter(database: writer)
+        let gallery: [String: Any] = [
+            "gid": 9_009,
+            "token": "token",
+            "title": "Legacy Wi-Fi",
+            "category": 2,
+            "rating": 4.5,
+            "pages": 3,
+            "favoriteSlot": -2,
+            "tgList": [["artist:test"]]
+        ]
+        var download = gallery
+        download["state"] = 3
+        download["legacy"] = 0
+        download["time"] = 123_000
+        download["label"] = "Legacy"
+        download["finished"] = 3
+        download["downloaded"] = 3
+        download["remaining"] = 0
+        download["speed"] = 0
+        download["total"] = 3
+
+        try await importer.importFrame(
+            dataType: 1_001,
+            payload: try androidDataHand(key: "quick_search", value: [[
+                "name": "Saved",
+                "mode": 0,
+                "category": 0,
+                "keyword": "artist:test",
+                "advanceSearch": 1,
+                "minRating": 3,
+                "pageFrom": -1,
+                "pageTo": -1,
+                "time": 100
+            ]])
+        )
+        try await importer.importFrame(
+            dataType: 1_003,
+            payload: try androidDataHand(key: "download_label", value: ["Legacy"])
+        )
+        try await importer.importFrame(
+            dataType: 1_002,
+            payload: try androidDataHand(key: "download_info", value: [download])
+        )
+        try await importer.importFrame(
+            dataType: 1_004,
+            payload: try androidDataHand(key: "favorite_info", value: [gallery])
+        )
+
+        let savedSearches = try await writer.savedSearches()
+        let labels = try await writer.downloadLabels()
+        let restoredDownload = try await writer.download(gid: 9_009)
+        let favorite = try await writer.localFavorite(gid: 9_009)
+        XCTAssertEqual(savedSearches.first?.minimumRating, 3)
+        XCTAssertEqual(labels.map(\.label), ["Legacy"])
+        XCTAssertEqual(restoredDownload?.state, .finished)
+        XCTAssertEqual(restoredDownload?.simpleTags, ["artist:test"])
+        XCTAssertEqual(favorite?.gallery.title, "Legacy Wi-Fi")
+    }
+
     func testDownloadLabelAndDirectoryOperationsAreAtomic() async throws {
         let writer = DatabaseWriter()
         var download = makeDownload(gid: 101, title: "Downloaded")
@@ -380,6 +459,16 @@ final class DatabaseTests: XCTestCase {
             .appendingPathComponent("EhViewerDatabaseTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("eh.db")
+    }
+
+    private func androidDataHand(key: String, value: Any) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "messageType": 2,
+            "dataType": 0,
+            "data": [key: value],
+            "totalSize": 1,
+            "part": 1
+        ])
     }
 
     private func createVersionSixDatabase(at url: URL) throws {

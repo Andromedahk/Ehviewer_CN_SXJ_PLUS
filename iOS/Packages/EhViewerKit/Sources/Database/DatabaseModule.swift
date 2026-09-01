@@ -20,6 +20,21 @@ public enum DatabaseModule {
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("eh.db", isDirectory: false)
     }
+
+    /// Performs a structural check before a received database replaces the live store. Schema
+    /// migration still happens through DatabaseWriter after installation.
+    public static func validateMigrationSnapshot(at url: URL) throws {
+        guard url.isFileURL else { throw DatabaseError.invalidLocation }
+        let connection = try SQLiteConnection(path: url.path)
+        let version = try connection.userVersion()
+        guard version <= schemaVersion else {
+            throw DatabaseError.unsupportedSchema(found: version, supported: schemaVersion)
+        }
+        guard try connection.scalarText("PRAGMA quick_check") == "ok" else {
+            throw DatabaseError.invalidRecord("SQLite quick_check failed")
+        }
+        try connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    }
 }
 
 /// The single owner of the SQLite connection.
@@ -90,6 +105,18 @@ public actor DatabaseWriter {
 
     public func schemaVersion() throws -> Int {
         try connection.userVersion()
+    }
+
+    /// Exports a consistent single-file database while the live store remains open in WAL mode.
+    public func exportMigrationSnapshot(to destinationURL: URL) throws {
+        guard destinationURL.isFileURL else { throw DatabaseError.invalidLocation }
+        let parent = destinationURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: destinationURL.path) {
+            try FileManager.default.removeItem(at: destinationURL)
+        }
+        try connection.backup(to: destinationURL)
+        logger.info("Database migration snapshot exported")
     }
 
     /// Runs a synchronous, actor-isolated unit of work in one SQLite transaction.

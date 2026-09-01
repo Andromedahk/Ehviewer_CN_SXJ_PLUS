@@ -444,6 +444,39 @@ actor GalleryDownloadFileStore {
         }
     }
 
+    func saveStorageBindingManifest(
+        directoryName: String,
+        storageType: String,
+        profileID: String?
+    ) throws {
+        let candidate = rootURL
+            .appendingPathComponent(directoryName, isDirectory: true)
+            .standardizedFileURL
+        guard candidate.deletingLastPathComponent().path == rootURL.path,
+              candidate.lastPathComponent == directoryName,
+              !directoryName.isEmpty else {
+            throw AppError.file(.invalidFormat)
+        }
+        let manifest = GalleryStorageBindingManifest(
+            storageType: storageType,
+            profileID: profileID
+        )
+        let metadata = candidate.appendingPathComponent("metadata", isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: metadata, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            try encoder.encode(manifest).write(
+                to: metadata.appendingPathComponent(".storage.json"),
+                options: [.atomic]
+            )
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.file(.notWritable)
+        }
+    }
+
     func saveLocalTagSnapshot(_ snapshot: LocalGalleryTagSnapshot) throws {
         guard snapshot.gid >= 0, snapshot.version == LocalGalleryTagSnapshot.currentVersion else {
             throw AppError.file(.invalidFormat)

@@ -10,6 +10,8 @@ public struct SMBStorageSettingsView: View {
 
     private let storage: any SMBStorageManaging
     private let migration: (any StorageMigrationControlling)?
+    private let integrity: (any NASIntegrityControlling)?
+    private let deletionQueue: (any NASDeletionQueueing)?
     @State private var profiles: [SMBStorageProfile] = []
     @State private var selection: DownloadOriginalsStorageSelection = .local
     @State private var editor: EditorTarget?
@@ -19,10 +21,14 @@ public struct SMBStorageSettingsView: View {
 
     public init(
         storage: any SMBStorageManaging,
-        migration: (any StorageMigrationControlling)? = nil
+        migration: (any StorageMigrationControlling)? = nil,
+        integrity: (any NASIntegrityControlling)? = nil,
+        deletionQueue: (any NASDeletionQueueing)? = nil
     ) {
         self.storage = storage
         self.migration = migration
+        self.integrity = integrity
+        self.deletionQueue = deletionQueue
     }
 
     public var body: some View {
@@ -88,12 +94,28 @@ public struct SMBStorageSettingsView: View {
             .font(.footnote)
             .foregroundStyle(.secondary)
 
-            if let migration {
+            if migration != nil || integrity != nil || deletionQueue != nil {
                 Section("维护") {
-                    NavigationLink {
-                        StorageMigrationView(storage: storage, migration: migration)
-                    } label: {
-                        Label("本地与 NAS 双向迁移", systemImage: "arrow.left.arrow.right")
+                    if let migration {
+                        NavigationLink {
+                            StorageMigrationView(storage: storage, migration: migration)
+                        } label: {
+                            Label("本地与 NAS 双向迁移", systemImage: "arrow.left.arrow.right")
+                        }
+                    }
+                    if let integrity {
+                        NavigationLink {
+                            NASIntegrityView(storage: storage, integrity: integrity)
+                        } label: {
+                            Label("NAS 完整性检测与修复", systemImage: "checkmark.shield")
+                        }
+                    }
+                    if let deletionQueue {
+                        NavigationLink {
+                            NASDeletionQueueView(queue: deletionQueue)
+                        } label: {
+                            Label("NAS 删除队列", systemImage: "trash.slash")
+                        }
                     }
                 }
             }

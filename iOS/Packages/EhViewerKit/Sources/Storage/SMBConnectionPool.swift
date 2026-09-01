@@ -6,6 +6,7 @@ protocol SMBClientSession: Sendable {
     func echo() async throws
     func disconnect() async
     func list(path: String, recursive: Bool) async throws -> [SMBResourceEntry]
+    func listDirectories(path: String) async throws -> [String]
     func descriptor(path: String) async throws -> SMBResourceEntry?
     func itemKind(path: String) async throws -> SMBItemKind?
     func read(path: String, range: GalleryResourceReadRange?) async throws -> Data
@@ -111,6 +112,27 @@ actor AMSMB2ClientSession: SMBClientSession {
                     modifiedAt: values[.contentModificationDateKey] as? Date
                 )
             }
+        } catch {
+            throw SMBErrorMapper.map(error)
+        }
+    }
+
+    func listDirectories(path: String) async throws -> [String] {
+        do {
+            let attributes = try await manager.contentsOfDirectory(
+                atPath: Self.wirePath(path),
+                recursive: false
+            )
+            return attributes.compactMap { values in
+                let resourceType = values[.fileResourceTypeKey] as? URLFileResourceType
+                let isDirectory = values[.isDirectoryKey] as? Bool
+                guard resourceType == .directory || isDirectory == true,
+                      let name = values[.nameKey] as? String,
+                      !name.isEmpty,
+                      !name.contains("/") && !name.contains("\\"),
+                      (try? GalleryResourcePath(name)) != nil else { return nil }
+                return name
+            }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         } catch {
             throw SMBErrorMapper.map(error)
         }

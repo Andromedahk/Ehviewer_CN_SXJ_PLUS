@@ -9,6 +9,11 @@ public struct SettingsRootView: View {
     @ObservedObject private var settings: AppSettingsStore
     private let smbStorage: (any SMBStorageManaging)?
     private let storageMigration: (any StorageMigrationControlling)?
+    private let nasIntegrity: (any NASIntegrityControlling)?
+    private let nasDeletionQueue: (any NASDeletionQueueing)?
+    private let galleryArchive: (any LocalGalleryArchiveControlling)?
+    private let lanMigration: (any LANMigrationControlling)?
+    private let authenticator: (any BiometricAuthenticating)?
     private let onApplyNetworkSettings: (() async -> Bool)?
 
     public init(
@@ -16,12 +21,22 @@ public struct SettingsRootView: View {
         settings: AppSettingsStore,
         smbStorage: (any SMBStorageManaging)? = nil,
         storageMigration: (any StorageMigrationControlling)? = nil,
+        nasIntegrity: (any NASIntegrityControlling)? = nil,
+        nasDeletionQueue: (any NASDeletionQueueing)? = nil,
+        galleryArchive: (any LocalGalleryArchiveControlling)? = nil,
+        lanMigration: (any LANMigrationControlling)? = nil,
+        authenticator: (any BiometricAuthenticating)? = nil,
         onApplyNetworkSettings: (() async -> Bool)? = nil
     ) {
         _themeStore = ObservedObject(wrappedValue: themeStore)
         _settings = ObservedObject(wrappedValue: settings)
         self.smbStorage = smbStorage
         self.storageMigration = storageMigration
+        self.nasIntegrity = nasIntegrity
+        self.nasDeletionQueue = nasDeletionQueue
+        self.galleryArchive = galleryArchive
+        self.lanMigration = lanMigration
+        self.authenticator = authenticator
         self.onApplyNetworkSettings = onApplyNetworkSettings
     }
 
@@ -50,7 +65,10 @@ public struct SettingsRootView: View {
                     DownloadSettingsView(
                         settings: settings,
                         smbStorage: smbStorage,
-                        storageMigration: storageMigration
+                        storageMigration: storageMigration,
+                        nasIntegrity: nasIntegrity,
+                        nasDeletionQueue: nasDeletionQueue,
+                        galleryArchive: galleryArchive
                     )
                 } label: {
                     Label("下载", systemImage: "arrow.down.circle")
@@ -59,11 +77,7 @@ public struct SettingsRootView: View {
 
             Section {
                 NavigationLink {
-                    PlaceholderSettingsView(
-                        title: "隐私",
-                        systemImage: "hand.raised",
-                        message: "隐私遮罩、应用锁和诊断同意设置将在此处统一管理。"
-                    )
+                    PrivacySettingsView(settings: settings, authenticator: authenticator)
                 } label: {
                     Label("隐私", systemImage: "hand.raised")
                 }
@@ -75,6 +89,14 @@ public struct SettingsRootView: View {
                     )
                 } label: {
                     Label("网络与高级", systemImage: "network")
+                }
+
+                if let lanMigration {
+                    NavigationLink {
+                        LANMigrationView(controller: lanMigration)
+                    } label: {
+                        Label("Wi-Fi 数据迁移", systemImage: "iphone.and.arrow.forward")
+                    }
                 }
 
                 NavigationLink {
@@ -406,15 +428,24 @@ public struct DownloadSettingsView: View {
     @ObservedObject private var settings: AppSettingsStore
     private let smbStorage: (any SMBStorageManaging)?
     private let storageMigration: (any StorageMigrationControlling)?
+    private let nasIntegrity: (any NASIntegrityControlling)?
+    private let nasDeletionQueue: (any NASDeletionQueueing)?
+    private let galleryArchive: (any LocalGalleryArchiveControlling)?
 
     public init(
         settings: AppSettingsStore,
         smbStorage: (any SMBStorageManaging)? = nil,
-        storageMigration: (any StorageMigrationControlling)? = nil
+        storageMigration: (any StorageMigrationControlling)? = nil,
+        nasIntegrity: (any NASIntegrityControlling)? = nil,
+        nasDeletionQueue: (any NASDeletionQueueing)? = nil,
+        galleryArchive: (any LocalGalleryArchiveControlling)? = nil
     ) {
         _settings = ObservedObject(wrappedValue: settings)
         self.smbStorage = smbStorage
         self.storageMigration = storageMigration
+        self.nasIntegrity = nasIntegrity
+        self.nasDeletionQueue = nasDeletionQueue
+        self.galleryArchive = galleryArchive
     }
 
     public var body: some View {
@@ -438,7 +469,9 @@ public struct DownloadSettingsView: View {
                     NavigationLink {
                         SMBStorageSettingsView(
                             storage: smbStorage,
-                            migration: storageMigration
+                            migration: storageMigration,
+                            integrity: nasIntegrity,
+                            deletionQueue: nasDeletionQueue
                         )
                     } label: {
                         Label("原图存储", systemImage: "externaldrive.connected.to.line.below")
@@ -520,6 +553,19 @@ public struct DownloadSettingsView: View {
                 Text("队列、重试和后台传输由 DownloadCore 统一管理。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+
+            if let galleryArchive {
+                Section("归档与维护") {
+                    NavigationLink {
+                        GalleryArchiveView(controller: galleryArchive)
+                    } label: {
+                        Label("逐画廊 ZIP 归档", systemImage: "doc.zipper")
+                    }
+                    Text("将本地已完成下载分别归档到 Files 可见目录，并支持暂停、恢复和空间检查。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .navigationTitle("下载")

@@ -135,6 +135,44 @@ final class SQLiteConnection {
         try execute("PRAGMA user_version = \(version)")
     }
 
+    /// Creates a transactionally consistent SQLite snapshot without copying WAL/SHM files.
+    func backup(to destinationURL: URL) throws {
+        guard destinationURL.isFileURL else { throw DatabaseError.invalidLocation }
+        guard let handle else {
+            throw DatabaseError.openFailed(code: SQLITE_MISUSE, message: "Connection is closed")
+        }
+        var destination: OpaquePointer?
+        let openResult = sqlite3_open_v2(
+            destinationURL.path,
+            &destination,
+            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
+            nil
+        )
+        guard openResult == SQLITE_OK, let destination else {
+            let message = destination.map { String(cString: sqlite3_errmsg($0)) }
+                ?? "SQLite did not return an error message"
+            if let destination { sqlite3_close_v2(destination) }
+            throw DatabaseError.openFailed(code: openResult, message: message)
+        }
+        defer { sqlite3_close_v2(destination) }
+
+        guard let backup = sqlite3_backup_init(destination, "main", handle, "main") else {
+            throw DatabaseError.openFailed(
+                code: sqlite3_errcode(destination),
+                message: String(cString: sqlite3_errmsg(destination))
+            )
+        }
+        let stepResult = sqlite3_backup_step(backup, -1)
+        let finishResult = sqlite3_backup_finish(backup)
+        guard stepResult == SQLITE_DONE, finishResult == SQLITE_OK else {
+            let code = finishResult == SQLITE_OK ? stepResult : finishResult
+            throw DatabaseError.openFailed(
+                code: code,
+                message: String(cString: sqlite3_errmsg(destination))
+            )
+        }
+    }
+
     func execute(_ sql: String, bindings: [SQLiteValue] = []) throws {
         let statement = try prepare(sql)
         defer { sqlite3_finalize(statement) }
@@ -170,6 +208,18 @@ final class SQLiteConnection {
 
     func scalarInt(_ sql: String, bindings: [SQLiteValue] = []) throws -> Int64? {
         try queryWithFirstIntegerColumn(sql, bindings: bindings)
+    }
+
+    func scalarText(_ sql: String, bindings: [SQLiteValue] = []) throws -> String? {
+        let statement = try prepare(sql)
+        defer { sqlite3_finalize(statement) }
+        try bind(bindings, to: statement)
+        let result = sqlite3_step(statement)
+        if result == SQLITE_DONE { return nil }
+        guard result == SQLITE_ROW else { throw statementError(code: result, sql: sql) }
+        guard sqlite3_column_type(statement, 0) != SQLITE_NULL,
+              let pointer = sqlite3_column_text(statement, 0) else { return nil }
+        return String(cString: pointer)
     }
 
     private func queryWithFirstIntegerColumn(

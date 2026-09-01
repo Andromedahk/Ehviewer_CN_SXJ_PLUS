@@ -297,6 +297,112 @@ public actor SMBStorageService: SMBStorageManaging, SMBDownloadStorageBackend {
         )
     }
 
+    func integrityRootDirectories(profileID: String) async throws -> [String] {
+        guard await profileStore.profile(id: profileID) != nil else {
+            throw AppError.file(.notFound)
+        }
+        let transport = try NativeSMBTransport(
+            profileID: profileID,
+            profileStore: profileStore,
+            pool: pool
+        )
+        return try await transport.listDirectories(relativeTo: "")
+    }
+
+    func integrityOriginalCount(
+        profileID: String,
+        directoryName: String
+    ) async throws -> Int {
+        do {
+            let entries = try await migrationOriginals(
+                profileID: profileID,
+                directoryName: directoryName
+            )
+            return entries.count
+        } catch let error as AppError where error == .file(.notFound) {
+            // The gallery directory exists but has no originals directory yet: this is a valid
+            // count of zero and should be reported as a page-count mismatch, not an unreadable NAS.
+            return 0
+        }
+    }
+
+    /// Moves a damaged or extra gallery into a recoverable NAS-side DEL directory. Repeating the
+    /// operation after the source has already moved is a no-op.
+    func moveIntegrityGalleryToTrash(
+        profileID: String,
+        directoryName: String,
+        galleryID: Int64
+    ) async throws {
+        guard galleryID >= 0 else { throw AppError.file(.invalidFormat) }
+        let safeDirectory = try Self.validatedDirectoryName(directoryName)
+        let transport = try NativeSMBTransport(
+            profileID: profileID,
+            profileStore: profileStore,
+            pool: pool
+        )
+        guard try await transport.itemExists(at: safeDirectory) else { return }
+        try await transport.ensureDirectory(at: "DEL")
+        let timestamp = Int64((Date().timeIntervalSince1970 * 1_000).rounded())
+        let suffix = UUID().uuidString.prefix(8)
+        let destination = SMBPath.join(
+            "DEL",
+            "\(galleryID)-\(timestamp)-\(suffix)-\(safeDirectory)"
+        )
+        try await transport.moveItem(from: safeDirectory, to: destination)
+        cachedTransports.removeValue(
+            forKey: GalleryKey(profileID: profileID, directoryName: safeDirectory)
+        )
+    }
+
+    /// Executes one durable deletion request. A missing source is success because a previous
+    /// attempt may have completed the atomic move before the process was interrupted.
+    func performQueuedDeletion(_ task: NASDeletionTask) async throws {
+        guard task.galleryID >= 0 else { throw AppError.file(.invalidFormat) }
+        let safeDirectory = try Self.validatedDirectoryName(task.directoryName)
+        guard safeDirectory.caseInsensitiveCompare("DEL") != .orderedSame else {
+            throw AppError.file(.invalidFormat)
+        }
+        let transport = try NativeSMBTransport(
+            profileID: task.profileID,
+            profileStore: profileStore,
+            pool: pool
+        )
+        if try await transport.itemExists(at: safeDirectory) {
+            try await transport.ensureDirectory(at: "DEL")
+            var targetName = safeDirectory
+            var destination = SMBPath.join("DEL", targetName)
+            if try await transport.itemExists(at: destination) {
+                let timestamp = Int64((task.createdAt.timeIntervalSince1970 * 1_000).rounded())
+                let base = "\(task.galleryID)__deleted_\(timestamp)"
+                targetName = base
+                destination = SMBPath.join("DEL", targetName)
+                var collision = 1
+                while try await transport.itemExists(at: destination) {
+                    targetName = "\(base)_\(collision)"
+                    destination = SMBPath.join("DEL", targetName)
+                    collision += 1
+                }
+            }
+            try await transport.moveItem(from: safeDirectory, to: destination)
+        }
+
+        // A cancelled SMB commit can leave recoverable staging/backup paths. Once deletion is
+        // durable, those artifacts belong to the same request and must converge as well.
+        let url = journalURL(galleryID: task.galleryID, profileID: task.profileID)
+        if let journal = try loadJournal(at: url) {
+            if try await transport.itemExists(at: journal.stagingPath) {
+                try await transport.removeItem(at: journal.stagingPath)
+            }
+            if try await transport.itemExists(at: journal.backupPath) {
+                try await transport.removeItem(at: journal.backupPath)
+            }
+        }
+        try? fileManager.removeItem(at: url)
+        cachedTransports.removeValue(
+            forKey: GalleryKey(profileID: task.profileID, directoryName: safeDirectory)
+        )
+    }
+
     /// Cancels an unpromoted local-to-SMB commit without touching a previously valid gallery.
     /// Promotion itself is atomic and is treated as completed once its journal reaches `.promoted`.
     func discardUnpromotedCommit(galleryID: Int64, profileID: String) async {
@@ -369,29 +475,11 @@ public actor SMBStorageService: SMBStorageManaging, SMBDownloadStorageBackend {
         directoryName: String,
         profileID: String
     ) async throws {
-        guard galleryID >= 0 else { throw AppError.file(.invalidFormat) }
-        let safeDirectory = try Self.validatedDirectoryName(directoryName)
-        let transport = try NativeSMBTransport(
+        try await performQueuedDeletion(NASDeletionTask(
+            galleryID: galleryID,
             profileID: profileID,
-            profileStore: profileStore,
-            pool: pool
-        )
-        if try await transport.itemExists(at: safeDirectory) {
-            try await transport.removeItem(at: safeDirectory)
-        }
-        let url = journalURL(galleryID: galleryID, profileID: profileID)
-        if let journal = try loadJournal(at: url) {
-            if try await transport.itemExists(at: journal.stagingPath) {
-                try await transport.removeItem(at: journal.stagingPath)
-            }
-            if try await transport.itemExists(at: journal.backupPath) {
-                try await transport.removeItem(at: journal.backupPath)
-            }
-        }
-        try? fileManager.removeItem(at: url)
-        cachedTransports.removeValue(
-            forKey: GalleryKey(profileID: profileID, directoryName: safeDirectory)
-        )
+            directoryName: directoryName
+        ))
     }
 
     public func resumePendingCommits() async -> Bool {

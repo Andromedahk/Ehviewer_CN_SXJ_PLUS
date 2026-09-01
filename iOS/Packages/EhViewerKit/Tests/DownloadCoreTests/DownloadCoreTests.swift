@@ -510,6 +510,12 @@ final class DownloadCoreTests: XCTestCase {
         XCTAssertEqual(checkpoint?.storageProfileID, "home-nas")
         XCTAssertEqual(checkpoint?.storageCommitted, true)
         XCTAssertEqual(checkpoint?.phase, .finished)
+        var manifest = try JSONDecoder().decode(
+            GalleryStorageBindingManifest.self,
+            from: Data(contentsOf: root.appendingPathComponent("906/metadata/.storage.json"))
+        )
+        XCTAssertEqual(manifest.storageType, DownloadDirectoryBinding.smbStorageType)
+        XCTAssertEqual(manifest.profileID, "home-nas")
 
         try await coordinator.applyStorageMigrationBinding(
             gid: gid,
@@ -523,6 +529,144 @@ final class DownloadCoreTests: XCTestCase {
         XCTAssertNil(checkpoint?.storageProfileID)
         XCTAssertEqual(checkpoint?.storageCommitted, true)
         XCTAssertEqual(checkpoint?.phase, .finished)
+        manifest = try JSONDecoder().decode(
+            GalleryStorageBindingManifest.self,
+            from: Data(contentsOf: root.appendingPathComponent("906/metadata/.storage.json"))
+        )
+        XCTAssertEqual(manifest.storageType, DownloadDirectoryBinding.localStorageType)
+        XCTAssertNil(manifest.profileID)
+    }
+
+    func testNASIntegrityRedownloadResetsPagesAndPersistsSMBBinding() async throws {
+        let root = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gid: Int64 = 907
+        let oldGallery = gallery(gid: gid, pages: 1)
+        let refreshedGallery = gallery(gid: gid, pages: 2)
+        let fileStore = try GalleryDownloadFileStore(rootURL: root)
+        let now = Date()
+        try await fileStore.save([GalleryDownloadCheckpoint(
+            gallery: oldGallery,
+            phase: .finished,
+            priority: 4,
+            prefersOriginalImage: true,
+            createdAt: now,
+            updatedAt: now,
+            pages: [DownloadPageCheckpoint(index: 0, phase: .completed)],
+            storageProfileID: "old-nas",
+            storageCommitted: true
+        )])
+        let originals = root.appendingPathComponent("907/originals", isDirectory: true)
+        try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
+        try jpegData(0x91).write(to: originals.appendingPathComponent("00000001.jpg"))
+        let store = SQLiteDataStore(writer: DatabaseWriter())
+        let coordinator = DownloadCoordinator(
+            repository: store,
+            maintenanceRepository: store,
+            rootURL: root,
+            transport: BackgroundTransportStub(stagingRoot: root.appendingPathComponent("Staging"))
+        )
+
+        try await coordinator.redownloadForNASIntegrity(
+            gallery: refreshedGallery,
+            smbProfileID: "home-nas"
+        )
+
+        let snapshots = await coordinator.snapshots()
+        let snapshot = try XCTUnwrap(snapshots.first)
+        XCTAssertEqual(snapshot.gallery.gid, gid)
+        XCTAssertEqual(snapshot.phase, .queued)
+        XCTAssertEqual(snapshot.completedPages, 0)
+        XCTAssertEqual(snapshot.totalPages, 2)
+        XCTAssertTrue(snapshot.prefersOriginalImage)
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: originals.appendingPathComponent("00000001.jpg").path
+        ))
+        let loadedCheckpoints = try await fileStore.load()
+        let checkpoint = try XCTUnwrap(loadedCheckpoints.first)
+        XCTAssertEqual(checkpoint.priority, 4)
+        XCTAssertEqual(checkpoint.storageProfileID, "home-nas")
+        XCTAssertEqual(checkpoint.storageCommitted, false)
+        XCTAssertEqual(checkpoint.pages.map(\.phase), [.pending, .pending])
+        let binding = try await store.directoryBinding(gid: gid)
+        XCTAssertEqual(binding?.storageType, DownloadDirectoryBinding.smbStorageType)
+        XCTAssertEqual(binding?.storageProfileID, "home-nas")
+        let manifest = try JSONDecoder().decode(
+            GalleryStorageBindingManifest.self,
+            from: Data(contentsOf: root.appendingPathComponent("907/metadata/.storage.json"))
+        )
+        XCTAssertEqual(manifest.storageType, DownloadDirectoryBinding.smbStorageType)
+        XCTAssertEqual(manifest.profileID, "home-nas")
+    }
+
+    func testSMBDeletePersistsNASQueueBeforeRemovingLocalDownload() async throws {
+        let root = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gid: Int64 = 908
+        let value = gallery(gid: gid, pages: 1)
+        let fileStore = try GalleryDownloadFileStore(rootURL: root)
+        let now = Date()
+        try await fileStore.save([GalleryDownloadCheckpoint(
+            gallery: value,
+            phase: .finished,
+            priority: 0,
+            prefersOriginalImage: false,
+            createdAt: now,
+            updatedAt: now,
+            pages: [DownloadPageCheckpoint(index: 0, phase: .completed)],
+            storageProfileID: "home-nas",
+            storageCommitted: true
+        )])
+        let originals = root.appendingPathComponent("908/originals", isDirectory: true)
+        try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
+        let pageURL = originals.appendingPathComponent("00000001.jpg")
+        try jpegData(0x92).write(to: pageURL)
+        let store = SQLiteDataStore(writer: DatabaseWriter())
+        try await store.upsertDownload(DownloadInfo(gallery: value, state: .finished))
+        try await store.upsertDirectoryBinding(DownloadDirectoryBinding(
+            gid: gid,
+            directoryName: "908",
+            storageType: DownloadDirectoryBinding.smbStorageType,
+            storageProfileID: "home-nas"
+        ))
+        let deletionQueue = DownloadNASDeletionQueueStub(failure: .file(.notWritable))
+        let coordinator = DownloadCoordinator(
+            repository: store,
+            maintenanceRepository: store,
+            nasDeletionQueue: deletionQueue,
+            rootURL: root,
+            transport: BackgroundTransportStub(stagingRoot: root.appendingPathComponent("Staging"))
+        )
+
+        do {
+            try await coordinator.delete(gid: gid)
+            XCTFail("Expected durable queue persistence to fail")
+        } catch {
+            XCTAssertEqual(error as? AppError, .file(.notWritable))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pageURL.path))
+        let retainedDownload = try await store.download(gid: gid)
+        let retainedBinding = try await store.directoryBinding(gid: gid)
+        XCTAssertNotNil(retainedDownload)
+        XCTAssertNotNil(retainedBinding)
+
+        await deletionQueue.setFailure(nil)
+        try await coordinator.delete(gid: gid)
+
+        let requests = await deletionQueue.requests()
+        XCTAssertEqual(requests, [NASDeletionRequest(
+            galleryID: gid,
+            title: value.title,
+            profileID: "home-nas",
+            directoryName: "908"
+        )])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("908").path))
+        let deletedDownload = try await store.download(gid: gid)
+        let deletedBinding = try await store.directoryBinding(gid: gid)
+        XCTAssertNil(deletedDownload)
+        XCTAssertNil(deletedBinding)
+        let snapshots = await coordinator.snapshots()
+        XCTAssertTrue(snapshots.isEmpty)
     }
 
     func testMaintenanceCleansOnlyNonRecoverableRedundantDirectory() async throws {
@@ -842,6 +986,28 @@ private actor DownloadSMBStorageStub: SMBDownloadStorageBackend {
     func resumePendingCommits() -> Bool { true }
     func commitRequests() -> [SMBDownloadCommitRequest] { requests }
     func storedPage(galleryID: Int64, index: Int) -> Data? { pages[galleryID]?[index]?.data }
+}
+
+private actor DownloadNASDeletionQueueStub: NASDeletionQueueing {
+    private var failure: AppError?
+    private var storedRequests: [NASDeletionRequest] = []
+
+    init(failure: AppError? = nil) { self.failure = failure }
+
+    func restoreAfterLaunch() {}
+    func snapshot() -> NASDeletionQueueSnapshot { NASDeletionQueueSnapshot() }
+    func updates() -> AsyncStream<NASDeletionQueueSnapshot> {
+        AsyncStream { continuation in continuation.finish() }
+    }
+    func enqueue(_ requests: [NASDeletionRequest]) throws {
+        if let failure { throw failure }
+        storedRequests.append(contentsOf: requests)
+    }
+    func retryNow() {}
+    func performBackgroundMaintenance() -> Bool { storedRequests.isEmpty }
+    func suspend() {}
+    func setFailure(_ value: AppError?) { failure = value }
+    func requests() -> [NASDeletionRequest] { storedRequests }
 }
 
 private struct BackgroundStartRecord: Sendable {

@@ -1,16 +1,22 @@
 @preconcurrency import BackgroundTasks
 import DownloadCore
+import Storage
 import UIKit
 
 enum BackgroundDownloadTasks {
     static let processingIdentifier = "org.ehviewer.ios.download.processing"
     static let localTagIdentifier = "org.ehviewer.ios.local-tags.processing"
+    static let nasDeletionIdentifier = "org.ehviewer.ios.nas-deletion.processing"
 
     @MainActor
     private static var isRegistered = false
 
     @MainActor
-    static func register(coordinator: DownloadCoordinator, localTags: LocalGalleryTagService) {
+    static func register(
+        coordinator: DownloadCoordinator,
+        localTags: LocalGalleryTagService,
+        nasDeletions: NASDeletionQueue
+    ) {
         guard !isRegistered else { return }
         let downloadsRegistered = BGTaskScheduler.shared.register(
             forTaskWithIdentifier: processingIdentifier,
@@ -46,7 +52,24 @@ enum BackgroundDownloadTasks {
                 Task { await localTags.pause() }
             }
         }
-        isRegistered = downloadsRegistered && tagsRegistered
+        let nasDeletionsRegistered = BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: nasDeletionIdentifier,
+            using: nil
+        ) { task in
+            guard let processingTask = task as? BGProcessingTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            let work = Task {
+                let succeeded = await nasDeletions.performBackgroundMaintenance()
+                processingTask.setTaskCompleted(success: succeeded)
+            }
+            processingTask.expirationHandler = {
+                work.cancel()
+                Task { await nasDeletions.suspend() }
+            }
+        }
+        isRegistered = downloadsRegistered && tagsRegistered && nasDeletionsRegistered
     }
 
     nonisolated static func schedule() {
@@ -65,6 +88,16 @@ enum BackgroundDownloadTasks {
             request.requiresNetworkConnectivity = true
             request.requiresExternalPower = false
             request.earliestBeginDate = Date(timeIntervalSinceNow: 15)
+            try? BGTaskScheduler.shared.submit(request)
+        }
+    }
+
+    nonisolated static func scheduleNASDeletion() {
+        Task { @MainActor in
+            let request = BGProcessingTaskRequest(identifier: nasDeletionIdentifier)
+            request.requiresNetworkConnectivity = true
+            request.requiresExternalPower = false
+            request.earliestBeginDate = Date(timeIntervalSinceNow: 30)
             try? BGTaskScheduler.shared.submit(request)
         }
     }

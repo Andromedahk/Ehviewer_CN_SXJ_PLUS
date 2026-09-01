@@ -11,6 +11,7 @@ import Storage
 final class AppContainer {
     let logger: any AppLogger
     let settings: any SettingsStore
+    let biometricAuthenticator: any BiometricAuthenticating
     let database: DatabaseWriter
     let dataStore: SQLiteDataStore
     let cookieStore: CookieStore
@@ -29,12 +30,38 @@ final class AppContainer {
     let remoteFiles: RemoteFileDownloadService
     let storage: StorageCoordinator
     let storageMigration: StorageMigrationCoordinator
+    let nasIntegrity: NASIntegrityCoordinator
+    let nasDeletionQueue: NASDeletionQueue
+    let galleryArchive: LocalGalleryArchiveCoordinator
+    let lanMigration: LANMigrationCoordinator
     let features: FeatureRuntime
 
     init(logger: any AppLogger) throws {
         self.logger = logger
+        let applicationSupportRoot = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let applicationRoot = applicationSupportRoot
+            .appendingPathComponent("EhViewer", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: applicationRoot,
+            withIntermediateDirectories: true
+        )
+        let databaseURL = applicationRoot.appendingPathComponent("eh.db", isDirectory: false)
+        let downloadRoot = applicationRoot.appendingPathComponent("Downloads", isDirectory: true)
+        let lanMigrationRoot = applicationRoot
+            .appendingPathComponent("LANMigration", isDirectory: true)
+        try LANMigrationBootstrap.applyPendingImport(
+            rootURL: lanMigrationRoot,
+            databaseURL: databaseURL,
+            downloadRoot: downloadRoot,
+            validateDatabase: DatabaseModule.validateMigrationSnapshot
+        )
         let database = try DatabaseWriter(
-            url: DatabaseModule.applicationDatabaseURL(),
+            url: databaseURL,
             logger: logger
         )
         self.database = database
@@ -43,7 +70,21 @@ final class AppContainer {
         let settings = UserDefaultsSettingsStore()
         let secureStorage = KeychainStore()
         self.settings = settings
+        biometricAuthenticator = LocalBiometricAuthenticator()
         self.cookieStore = cookieStore
+        let androidWiFiImporter = AndroidWiFiDataImporter(database: database)
+        lanMigration = LANMigrationCoordinator(
+            rootURL: lanMigrationRoot,
+            downloadRoot: downloadRoot,
+            settingsStore: settings,
+            databaseExporter: { [database] destination in
+                try await database.exportMigrationSnapshot(to: destination)
+            },
+            legacyDataImporter: { [androidWiFiImporter] dataType, payload in
+                try await androidWiFiImporter.importFrame(dataType: dataType, payload: payload)
+            },
+            logger: logger
+        )
         storage = StorageCoordinator(
             logger: logger,
             settings: settings,
@@ -69,15 +110,17 @@ final class AppContainer {
         self.readerPageStore = readerPageStore
         self.readerProgressStore = readerProgressStore
         let readerPageNetwork = EHReaderPageNetwork(client: networking)
-        let applicationSupportRoot = try FileManager.default.url(
-            for: .applicationSupportDirectory,
+        let documentsRoot = try FileManager.default.url(
+            for: .documentDirectory,
             in: .userDomainMask,
             appropriateFor: nil,
             create: true
         )
-        let downloadRoot = applicationSupportRoot
-            .appendingPathComponent("EhViewer", isDirectory: true)
-            .appendingPathComponent("Downloads", isDirectory: true)
+        nasDeletionQueue = NASDeletionQueue(
+            smbStorage: storage.smb,
+            stateRoot: downloadRoot.appendingPathComponent(".NASDeletionQueue", isDirectory: true),
+            scheduleBackgroundWork: BackgroundDownloadTasks.scheduleNASDeletion
+        )
         localTags = try LocalGalleryTagService(
             logger: logger,
             repository: dataStore,
@@ -95,6 +138,7 @@ final class AppContainer {
             readerPageStore: readerPageStore,
             tagSynchronizer: localTags,
             smbStorage: storage.smb,
+            nasDeletionQueue: nasDeletionQueue,
             rootURL: downloadRoot,
             requestHeaders: { [cookieStore] url in
                 var headers = EHRequestHeaders.defaults
@@ -111,6 +155,21 @@ final class AppContainer {
             smbStorage: storage.smb,
             localDownloadRoot: downloadRoot
         )
+        nasIntegrity = NASIntegrityCoordinator(
+            repository: dataStore,
+            downloadRepairer: downloads,
+            detailRepository: galleryDetails,
+            smbStorage: storage.smb,
+            deletionQueue: nasDeletionQueue,
+            localDownloadRoot: downloadRoot
+        )
+        galleryArchive = LocalGalleryArchiveCoordinator(
+            repository: dataStore,
+            localDownloadRoot: downloadRoot,
+            destinationRoot: documentsRoot
+                .appendingPathComponent("EhViewer Downloads", isDirectory: true)
+                .appendingPathComponent("Gallery Archives", isDirectory: true)
+        )
         reader = ReaderPipeline(
             logger: logger,
             pageNetwork: readerPageNetwork,
@@ -120,12 +179,6 @@ final class AppContainer {
         )
         let localProgressStore = try DiskReaderProgressStore(
             rootURL: readerDirectories.progress.appendingPathComponent("Local", isDirectory: true)
-        )
-        let documentsRoot = try FileManager.default.url(
-            for: .documentDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
         )
         let managedLocalStorage = try ManagedLocalGalleryStorage(
             rootURL: documentsRoot

@@ -2,25 +2,36 @@ import Domain
 import Features
 import Foundation
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     let container: AppContainer
 
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var launchCoordinator: LaunchCoordinator
     @StateObject private var themeStore: ThemeStore
     @StateObject private var appSettings: AppSettingsStore
+    @StateObject private var privacyGuard: PrivacyGuardModel
     @State private var authentication = AuthenticationSnapshot(state: .restoring)
     @State private var signInPath = NavigationPath()
     @State private var selectedItem: MainNavigationItem? = .home
     @State private var pendingExternalRoute: ExternalEntryRoute?
     @State private var isGuestMode = false
     @State private var isSigningOut = false
+    @State private var showingAnalyticsConsent = false
 
     init(container: AppContainer) {
         self.container = container
         _launchCoordinator = StateObject(wrappedValue: LaunchCoordinator())
         _themeStore = StateObject(wrappedValue: ThemeStore(settings: container.settings))
-        _appSettings = StateObject(wrappedValue: AppSettingsStore(settings: container.settings))
+        let appSettings = AppSettingsStore(settings: container.settings)
+        _appSettings = StateObject(wrappedValue: appSettings)
+        _privacyGuard = StateObject(
+            wrappedValue: PrivacyGuardModel(
+                settings: appSettings,
+                authenticator: container.biometricAuthenticator
+            )
+        )
     }
 
     var body: some View {
@@ -31,7 +42,9 @@ struct RootView: View {
             case .restoring:
                 LaunchView(isRestoring: true)
             case .ready:
-                if authentication.isSignedIn || isGuestMode {
+                if privacyGuard.isLocked {
+                    AppLockView(guardModel: privacyGuard)
+                } else if authentication.isSignedIn || isGuestMode {
                     mainContent
                 } else {
                     signInContent
@@ -47,17 +60,52 @@ struct RootView: View {
             guard let url = activity.webpageURL else { return }
             pendingExternalRoute = DeepLinkRouter.route(for: url)
         }
+        .onChange(of: scenePhase) { _, phase in
+            privacyGuard.scenePhaseDidChange(phase)
+        }
+        .onChange(of: privacyGuard.isLocked) { _, isLocked in
+            if !isLocked && appSettings.analyticsConsent == .undecided {
+                showingAnalyticsConsent = true
+            }
+        }
+        .onChange(of: appSettings.privacyAppLockEnabled) { _, _ in
+            privacyGuard.syncSettings()
+        }
+        .onChange(of: appSettings.privacyHideAppSwitcherPreview) { _, _ in
+            privacyGuard.syncSettings()
+        }
+        .onChange(of: appSettings.privacyScreenCaptureProtection) { _, _ in
+            privacyGuard.syncSettings()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
+            privacyGuard.screenCaptureDidChange(isCaptured: UIScreen.main.isCaptured)
+        }
+        .overlay {
+            if privacyGuard.isShieldVisible && !privacyGuard.isLocked {
+                PrivacyShieldView()
+            }
+        }
+        .sheet(isPresented: $showingAnalyticsConsent) {
+            AnalyticsConsentView(settings: appSettings, isFirstRun: true)
+        }
         .task {
             await themeStore.restore()
             await appSettings.restore()
+            await privacyGuard.restore()
+            privacyGuard.screenCaptureDidChange(isCaptured: UIScreen.main.isCaptured)
             _ = await container.applyNetworkSettings(from: appSettings)
             await container.applyFeatureSettings(from: appSettings)
             await container.storageMigration.restoreAfterLaunch()
+            await container.nasIntegrity.restoreAfterLaunch()
+            await container.lanMigration.restoreAfterLaunch()
             let restoredAuthentication = await launchCoordinator.start {
                 await container.restoreAuthentication()
             }
             if let restoredAuthentication {
                 authentication = restoredAuthentication
+            }
+            if !privacyGuard.isLocked && appSettings.analyticsConsent == .undecided {
+                showingAnalyticsConsent = true
             }
         }
     }
@@ -99,6 +147,11 @@ struct RootView: View {
             appSettings: appSettings,
             smbStorage: container.storage.smb,
             storageMigration: container.storageMigration,
+            nasIntegrity: container.nasIntegrity,
+            nasDeletionQueue: container.nasDeletionQueue,
+            galleryArchive: container.galleryArchive,
+            lanMigration: container.lanMigration,
+            authenticator: container.biometricAuthenticator,
             networking: container.networking,
             pendingExternalRoute: $pendingExternalRoute,
             onSignOut: signOut,

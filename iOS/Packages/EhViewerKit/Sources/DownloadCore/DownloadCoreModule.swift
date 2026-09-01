@@ -39,7 +39,7 @@ public struct DownloadConfiguration: Sendable, Equatable {
 /// Persistent gallery queue coordinating page resolution with background URLSession transfers.
 public actor DownloadCoordinator: DownloadIntentSink, GalleryDownloadControlling,
     DownloadMaintenanceControlling, ReaderDownloadSynchronizing,
-    DownloadStorageMigrationSynchronizing {
+    DownloadStorageMigrationSynchronizing, NASIntegrityDownloadRepairing {
     private let logger: any AppLogger
     private let pageNetwork: (any ReaderPageNetwork)?
     private let repository: (any DownloadRepository)?
@@ -48,6 +48,7 @@ public actor DownloadCoordinator: DownloadIntentSink, GalleryDownloadControlling
     private let readerPageStore: (any ReaderPageStore)?
     private let tagSynchronizer: (any DownloadTagSynchronizing)?
     private let smbStorage: (any SMBDownloadStorageBackend)?
+    private let nasDeletionQueue: (any NASDeletionQueueing)?
     private let transport: any BackgroundPageTransport
     private let fileStore: GalleryDownloadFileStore
     private let requestHeaders: @Sendable (URL) -> [String: String]
@@ -77,6 +78,7 @@ public actor DownloadCoordinator: DownloadIntentSink, GalleryDownloadControlling
         readerPageStore: (any ReaderPageStore)? = nil,
         tagSynchronizer: (any DownloadTagSynchronizing)? = nil,
         smbStorage: (any SMBDownloadStorageBackend)? = nil,
+        nasDeletionQueue: (any NASDeletionQueueing)? = nil,
         rootURL: URL? = nil,
         transport: (any BackgroundPageTransport)? = nil,
         requestHeaders: @escaping @Sendable (URL) -> [String: String] = { _ in [:] },
@@ -91,6 +93,7 @@ public actor DownloadCoordinator: DownloadIntentSink, GalleryDownloadControlling
         self.readerPageStore = readerPageStore
         self.tagSynchronizer = tagSynchronizer
         self.smbStorage = smbStorage
+        self.nasDeletionQueue = nasDeletionQueue
         self.requestHeaders = requestHeaders
         self.scheduleBackgroundWork = scheduleBackgroundWork
         self.maximumPageAttempts = min(max(1, maximumPageAttempts), 10)
@@ -277,14 +280,38 @@ public actor DownloadCoordinator: DownloadIntentSink, GalleryDownloadControlling
             await commitTask.value
         }
 
-        if let checkpoint = checkpoints[gid],
-           let profileID = checkpoint.storageProfileID,
-           let smbStorage {
-            try await smbStorage.deleteDownload(
-                galleryID: gid,
-                directoryName: await fileStore.galleryDirectoryName(gid),
-                profileID: profileID
-            )
+        let checkpoint = checkpoints[gid]
+        let binding: DownloadDirectoryBinding?
+        let storedDownload: DownloadInfo?
+        if let repository {
+            binding = try? await repository.directoryBinding(gid: gid)
+            storedDownload = try? await repository.download(gid: gid)
+        } else {
+            binding = nil
+            storedDownload = nil
+        }
+        let boundProfileID = binding.flatMap {
+            $0.storageType == DownloadDirectoryBinding.smbStorageType ? $0.storageProfileID : nil
+        }
+        if let profileID = checkpoint?.storageProfileID ?? boundProfileID {
+            let defaultDirectoryName = await fileStore.galleryDirectoryName(gid)
+            let directoryName = binding?.directoryName ?? defaultDirectoryName
+            if let nasDeletionQueue {
+                // The durable request must exist before local metadata or the SQLite binding is
+                // removed, otherwise an offline NAS directory would become unreachable garbage.
+                try await nasDeletionQueue.enqueue(NASDeletionRequest(
+                    galleryID: gid,
+                    title: checkpoint?.gallery.title ?? storedDownload?.title,
+                    profileID: profileID,
+                    directoryName: directoryName
+                ))
+            } else if let smbStorage {
+                try await smbStorage.deleteDownload(
+                    galleryID: gid,
+                    directoryName: directoryName,
+                    profileID: profileID
+                )
+            }
         }
 
         let preparing = preparationTasks.keys.filter { $0.gid == gid }
@@ -333,12 +360,13 @@ public actor DownloadCoordinator: DownloadIntentSink, GalleryDownloadControlling
     ) async throws {
         try await restoreIfNeeded()
         guard let repository else { throw AppError.unsupported(.backgroundExecution) }
+        let storageType = smbProfileID == nil
+            ? DownloadDirectoryBinding.localStorageType
+            : DownloadDirectoryBinding.smbStorageType
         try await repository.upsertDirectoryBinding(DownloadDirectoryBinding(
             gid: gid,
             directoryName: directoryName,
-            storageType: smbProfileID == nil
-                ? DownloadDirectoryBinding.localStorageType
-                : DownloadDirectoryBinding.smbStorageType,
+            storageType: storageType,
             storageProfileID: smbProfileID
         ))
         if var checkpoint = checkpoints[gid] {
@@ -351,6 +379,66 @@ public actor DownloadCoordinator: DownloadIntentSink, GalleryDownloadControlling
             try await persistState()
             publish()
         }
+        try await fileStore.saveStorageBindingManifest(
+            directoryName: directoryName,
+            storageType: storageType,
+            profileID: smbProfileID
+        )
+    }
+
+    public func removeDownloadForNASIntegrity(gid: Int64) async throws {
+        try await restoreIfNeeded()
+        await cancelActiveWorkForIntegrityRepair(gid: gid)
+        try await fileStore.deleteGallery(gid: gid)
+        if let repository {
+            _ = try await repository.deleteDownload(gid: gid, deleteDirectoryBinding: true)
+        }
+        checkpoints.removeValue(forKey: gid)
+        readerClaims = readerClaims.filter { $0.gid != gid }
+        try await persistState()
+        publish()
+        pump()
+    }
+
+    public func redownloadForNASIntegrity(
+        gallery: Gallery,
+        smbProfileID: String
+    ) async throws {
+        try await restoreIfNeeded()
+        guard gallery.gid >= 0,
+              let token = gallery.token, !token.isEmpty,
+              gallery.pages > 0,
+              !smbProfileID.isEmpty else {
+            throw AppError.file(.invalidFormat)
+        }
+        await cancelActiveWorkForIntegrityRepair(gid: gallery.gid)
+        try await fileStore.removePageFiles(gid: gallery.gid)
+
+        let now = Date()
+        let previous = checkpoints[gallery.gid]
+        var normalizedGallery = gallery
+        normalizedGallery.token = token
+        let checkpoint = GalleryDownloadCheckpoint(
+            gallery: normalizedGallery,
+            phase: .queued,
+            priority: previous?.priority ?? 0,
+            prefersOriginalImage: previous?.prefersOriginalImage
+                ?? configuration.downloadsOriginalImage,
+            createdAt: previous?.createdAt ?? now,
+            updatedAt: now,
+            pages: (0..<gallery.pages).map { DownloadPageCheckpoint(index: $0) },
+            readerSynchronized: false,
+            storageProfileID: smbProfileID,
+            storageCommitted: false
+        )
+        checkpoints[gallery.gid] = checkpoint
+        try await fileStore.saveSpiderInfo(for: checkpoint)
+        try await persistState()
+        try await persistRepository(gid: gallery.gid)
+        await tagSynchronizer?.saveTags(for: normalizedGallery, groups: [])
+        publish()
+        scheduleBackgroundWork()
+        pump()
     }
 
     public func resumeAll() async {
@@ -1762,6 +1850,39 @@ public actor DownloadCoordinator: DownloadIntentSink, GalleryDownloadControlling
         try await fileStore.save(ordered)
     }
 
+    private func cancelActiveWorkForIntegrityRepair(gid: Int64) async {
+        if var checkpoint = checkpoints[gid] {
+            checkpoint.phase = .paused
+            checkpoint.updatedAt = Date()
+            checkpoints[gid] = checkpoint
+        }
+        if let commitTask = storageCommitTasks.removeValue(forKey: gid) {
+            commitTask.cancel()
+            await commitTask.value
+        }
+        let preparing = preparationTasks.keys.filter { $0.gid == gid }
+        var cancelledPreparations: [Task<Void, Never>] = []
+        for job in preparing {
+            if let task = preparationTasks.removeValue(forKey: job) {
+                task.cancel()
+                cancelledPreparations.append(task)
+            }
+        }
+        // A cancelled preparation calls back into this actor before it exits. Let those stale
+        // callbacks drain before installing a fresh checkpoint, otherwise they could remove or
+        // reset a newly scheduled task with the same gid/page key.
+        for task in cancelledPreparations {
+            await task.value
+        }
+        let transfers = activeTransfers.filter { $0.value.gid == gid }
+        for (taskIdentifier, job) in transfers {
+            ignoredTaskIdentifiers.insert(taskIdentifier)
+            await transport.cancel(taskIdentifier: taskIdentifier)
+            activeTransfers.removeValue(forKey: taskIdentifier)
+            progressPersistence.removeValue(forKey: job)
+        }
+    }
+
     private func persistRepository(gid: Int64) async throws {
         guard let repository, let checkpoint = checkpoints[gid] else { return }
         var info = DownloadInfo(gallery: checkpoint.gallery)
@@ -1783,14 +1904,21 @@ public actor DownloadCoordinator: DownloadIntentSink, GalleryDownloadControlling
         info.total = checkpoint.pages.count
         info.fileSize = checkpoint.receivedBytes
         try await repository.upsertDownload(info)
+        let directoryName = await fileStore.galleryDirectoryName(gid)
+        let storageType = checkpoint.storageProfileID == nil
+            ? DownloadDirectoryBinding.localStorageType
+            : DownloadDirectoryBinding.smbStorageType
         try await repository.upsertDirectoryBinding(DownloadDirectoryBinding(
             gid: gid,
-            directoryName: await fileStore.galleryDirectoryName(gid),
-            storageType: checkpoint.storageProfileID == nil
-                ? DownloadDirectoryBinding.localStorageType
-                : DownloadDirectoryBinding.smbStorageType,
+            directoryName: directoryName,
+            storageType: storageType,
             storageProfileID: checkpoint.storageProfileID
         ))
+        try await fileStore.saveStorageBindingManifest(
+            directoryName: directoryName,
+            storageType: storageType,
+            profileID: checkpoint.storageProfileID
+        )
     }
 
     private func snapshotValues() -> [GalleryDownloadSnapshot] {

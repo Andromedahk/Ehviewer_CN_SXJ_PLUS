@@ -80,6 +80,11 @@ public struct MainNavigationView: View {
     private let networking: EhAPIClient
     private let smbStorage: (any SMBStorageManaging)?
     private let storageMigration: (any StorageMigrationControlling)?
+    private let nasIntegrity: (any NASIntegrityControlling)?
+    private let nasDeletionQueue: (any NASDeletionQueueing)?
+    private let galleryArchive: (any LocalGalleryArchiveControlling)?
+    private let lanMigration: (any LANMigrationControlling)?
+    private let authenticator: (any BiometricAuthenticating)?
     private let settings: any SettingsStore
     private let searchRepository: any SearchRulesRepository
     private let onSignOut: () -> Void
@@ -111,6 +116,11 @@ public struct MainNavigationView: View {
         appSettings: AppSettingsStore,
         smbStorage: (any SMBStorageManaging)? = nil,
         storageMigration: (any StorageMigrationControlling)? = nil,
+        nasIntegrity: (any NASIntegrityControlling)? = nil,
+        nasDeletionQueue: (any NASDeletionQueueing)? = nil,
+        galleryArchive: (any LocalGalleryArchiveControlling)? = nil,
+        lanMigration: (any LANMigrationControlling)? = nil,
+        authenticator: (any BiometricAuthenticating)? = nil,
         networking: EhAPIClient,
         pendingExternalRoute: Binding<ExternalEntryRoute?> = .constant(nil),
         onSignOut: @escaping () -> Void = {},
@@ -139,6 +149,11 @@ public struct MainNavigationView: View {
         self.networking = networking
         self.smbStorage = smbStorage
         self.storageMigration = storageMigration
+        self.nasIntegrity = nasIntegrity
+        self.nasDeletionQueue = nasDeletionQueue
+        self.galleryArchive = galleryArchive
+        self.lanMigration = lanMigration
+        self.authenticator = authenticator
         self.settings = settings
         self.searchRepository = searchRepository
         self.onSignOut = onSignOut
@@ -296,6 +311,11 @@ public struct MainNavigationView: View {
                 settings: appSettings,
                 smbStorage: smbStorage,
                 storageMigration: storageMigration,
+                nasIntegrity: nasIntegrity,
+                nasDeletionQueue: nasDeletionQueue,
+                galleryArchive: galleryArchive,
+                lanMigration: lanMigration,
+                authenticator: authenticator,
                 onApplyNetworkSettings: applyNetworkSettings
             )
         }

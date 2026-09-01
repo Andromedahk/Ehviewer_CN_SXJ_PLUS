@@ -751,8 +751,8 @@ public struct DownloadsView: View {
             }
         } message: {
             Text(pendingDeleteIDs.count > 1
-                ? "将删除选中的 \(pendingDeleteIDs.count) 个下载及其本地文件。"
-                : "将删除这个下载及其本地文件。")
+                ? "将删除选中的 \(pendingDeleteIDs.count) 个下载及其本地文件；NAS 原图会移入 DEL，离线时自动排队。"
+                : "将删除这个下载及其本地文件；NAS 原图会移入 DEL，离线时自动排队。")
         }
     }
 

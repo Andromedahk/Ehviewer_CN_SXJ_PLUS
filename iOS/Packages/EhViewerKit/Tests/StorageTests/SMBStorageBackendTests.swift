@@ -438,6 +438,340 @@ final class SMBStorageBackendTests: XCTestCase {
         XCTAssertEqual(restoredCancelledSnapshot?.state, .cancelled)
     }
 
+    func testNASIntegrityChecksCountsNamesOriginalsAndBothManifests() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let profile = try await saveMigrationProfile(fixture: fixture)
+        let downloadsRoot = fixture.root.appendingPathComponent("Downloads", isDirectory: true)
+        let first = integrityDownload(gid: 501, pages: 1)
+        let renamed = integrityDownload(gid: 502, pages: 2)
+        let missing = integrityDownload(gid: 503, pages: 1)
+        try writeIntegrityManifests(
+            root: downloadsRoot,
+            directoryName: "501",
+            gallery: first.gallery,
+            profileID: profile.id
+        )
+        try writeIntegrityManifests(
+            root: downloadsRoot,
+            directoryName: "502-expected",
+            gallery: renamed.gallery,
+            profileID: profile.id
+        )
+        await fixture.server.seedFile(
+            "EhViewer/501/originals/00000001.jpg",
+            data: Data("one".utf8)
+        )
+        await fixture.server.seedFile(
+            "EhViewer/502-wrong/originals/00000001.jpg",
+            data: Data("short".utf8)
+        )
+        await fixture.server.seedFile(
+            "EhViewer/504-extra/originals/00000001.jpg",
+            data: Data("extra".utf8)
+        )
+        let repository = MigrationRepository(
+            downloads: [first, renamed, missing],
+            bindings: [501, 502, 503].map { gid in
+                DownloadDirectoryBinding(
+                    gid: Int64(gid),
+                    directoryName: gid == 502 ? "502-expected" : String(gid),
+                    storageType: DownloadDirectoryBinding.smbStorageType,
+                    storageProfileID: profile.id
+                )
+            }
+        )
+        let stateRoot = fixture.root.appendingPathComponent("IntegrityState")
+        let integrity = NASIntegrityCoordinator(
+            repository: repository,
+            downloadRepairer: IntegrityDownloadRepairer(),
+            detailRepository: IntegrityDetailRepository(),
+            smbStorage: fixture.service,
+            localDownloadRoot: downloadsRoot,
+            stateRoot: stateRoot
+        )
+
+        try await integrity.start(profileID: profile.id)
+        try await eventually { await integrity.snapshot()?.state == .completed }
+        let completedValue = await integrity.snapshot()
+        let completed = try XCTUnwrap(completedValue)
+        XCTAssertEqual(completed.expectedGalleryCount, 3)
+        XCTAssertEqual(completed.nasGalleryCount, 3)
+        XCTAssertEqual(completed.checkedGalleryCount, 3)
+        XCTAssertEqual(completed.issues.count, 3)
+        XCTAssertNil(completed.issues.first(where: { $0.gid == 501 }))
+        let nameIssue = try XCTUnwrap(completed.issues.first(where: { $0.gid == 502 }))
+        XCTAssertTrue(nameIssue.reasons.contains(.directoryNameMismatch))
+        XCTAssertTrue(nameIssue.reasons.contains(.originalCountMismatch))
+        XCTAssertEqual(nameIssue.expectedOriginalCount, 2)
+        XCTAssertEqual(nameIssue.actualOriginalCount, 1)
+        let missingIssue = try XCTUnwrap(completed.issues.first(where: { $0.gid == 503 }))
+        XCTAssertTrue(missingIssue.reasons.contains(.missingDirectory))
+        XCTAssertTrue(missingIssue.reasons.contains(.invalidPageManifest))
+        XCTAssertTrue(missingIssue.reasons.contains(.invalidStorageManifest))
+        let extraIssue = try XCTUnwrap(completed.issues.first(where: { $0.gid == 504 }))
+        XCTAssertEqual(extraIssue.reasons, [.extraDirectory])
+
+        let restored = NASIntegrityCoordinator(
+            repository: repository,
+            downloadRepairer: IntegrityDownloadRepairer(),
+            detailRepository: IntegrityDetailRepository(),
+            smbStorage: fixture.service,
+            localDownloadRoot: downloadsRoot,
+            stateRoot: stateRoot
+        )
+        await restored.restoreAfterLaunch()
+        let restoredSnapshot = await restored.snapshot()
+        XCTAssertEqual(restoredSnapshot?.id, completed.id)
+        XCTAssertEqual(restoredSnapshot?.state, completed.state)
+        XCTAssertEqual(restoredSnapshot?.expectedGalleryCount, completed.expectedGalleryCount)
+        XCTAssertEqual(restoredSnapshot?.nasGalleryCount, completed.nasGalleryCount)
+        XCTAssertEqual(restoredSnapshot?.checkedGalleryCount, completed.checkedGalleryCount)
+        XCTAssertEqual(restoredSnapshot?.issues, completed.issues)
+    }
+
+    func testNASIntegrityDeleteMovesGalleryToDELAndRemovesLocalDownload() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let profile = try await saveMigrationProfile(fixture: fixture)
+        let downloadsRoot = fixture.root.appendingPathComponent("Downloads", isDirectory: true)
+        let download = integrityDownload(gid: 601, pages: 2)
+        try writeIntegrityManifests(
+            root: downloadsRoot,
+            directoryName: "601",
+            gallery: download.gallery,
+            profileID: profile.id
+        )
+        await fixture.server.seedFile(
+            "EhViewer/601/originals/00000001.jpg",
+            data: Data("damaged".utf8)
+        )
+        let repository = MigrationRepository(
+            downloads: [download],
+            bindings: [DownloadDirectoryBinding(
+                gid: 601,
+                directoryName: "601",
+                storageType: DownloadDirectoryBinding.smbStorageType,
+                storageProfileID: profile.id
+            )]
+        )
+        let repairer = IntegrityDownloadRepairer()
+        let integrity = NASIntegrityCoordinator(
+            repository: repository,
+            downloadRepairer: repairer,
+            detailRepository: IntegrityDetailRepository(),
+            smbStorage: fixture.service,
+            localDownloadRoot: downloadsRoot,
+            stateRoot: fixture.root.appendingPathComponent("IntegrityState")
+        )
+        try await integrity.start(profileID: profile.id)
+        try await eventually { await integrity.snapshot()?.state == .completed }
+        let scannedSnapshot = await integrity.snapshot()
+        let issueID = try XCTUnwrap(scannedSnapshot?.issues.first?.id)
+
+        try await integrity.deleteIssue(id: issueID)
+
+        let removed = await repairer.removedGalleryIDs()
+        XCTAssertEqual(removed, [601])
+        let directories = await fixture.server.directories()
+        XCTAssertFalse(directories.contains("EhViewer/601"))
+        XCTAssertTrue(directories.contains { $0.hasPrefix("EhViewer/DEL/601-") })
+        let repaired = await integrity.snapshot()?.issues.first
+        XCTAssertEqual(repaired?.status, .resolved)
+    }
+
+    func testNASIntegrityRedownloadVerifiesEHThenMovesDamageAndTargetsSameProfile() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let profile = try await saveMigrationProfile(fixture: fixture)
+        let downloadsRoot = fixture.root.appendingPathComponent("Downloads", isDirectory: true)
+        let download = integrityDownload(gid: 701, pages: 2)
+        try writeIntegrityManifests(
+            root: downloadsRoot,
+            directoryName: "701",
+            gallery: download.gallery,
+            profileID: profile.id
+        )
+        await fixture.server.seedFile(
+            "EhViewer/701/originals/00000001.jpg",
+            data: Data("damaged".utf8)
+        )
+        let repository = MigrationRepository(
+            downloads: [download],
+            bindings: [DownloadDirectoryBinding(
+                gid: 701,
+                directoryName: "701",
+                storageType: DownloadDirectoryBinding.smbStorageType,
+                storageProfileID: profile.id
+            )]
+        )
+        let repairer = IntegrityDownloadRepairer()
+        let details = IntegrityDetailRepository(details: [701: GalleryDetail(gallery: download.gallery)])
+        let integrity = NASIntegrityCoordinator(
+            repository: repository,
+            downloadRepairer: repairer,
+            detailRepository: details,
+            smbStorage: fixture.service,
+            localDownloadRoot: downloadsRoot,
+            stateRoot: fixture.root.appendingPathComponent("IntegrityState")
+        )
+        try await integrity.start(profileID: profile.id)
+        try await eventually { await integrity.snapshot()?.state == .completed }
+        let scannedSnapshot = await integrity.snapshot()
+        let issueID = try XCTUnwrap(scannedSnapshot?.issues.first?.id)
+
+        try await integrity.redownloadIssue(id: issueID)
+
+        let requests = await repairer.redownloadRequests()
+        XCTAssertEqual(requests.map(\.gallery.gid), [701])
+        XCTAssertEqual(requests.map(\.profileID), [profile.id])
+        let fetched = await details.fetchedGalleryIDs()
+        XCTAssertEqual(fetched, [701])
+        let directories = await fixture.server.directories()
+        XCTAssertFalse(directories.contains("EhViewer/701"))
+        XCTAssertTrue(directories.contains { $0.hasPrefix("EhViewer/DEL/701-") })
+        let repaired = await integrity.snapshot()?.issues.first
+        XCTAssertEqual(repaired?.status, .redownloading)
+    }
+
+    func testNASIntegrityRedownloadKeepsRemoteDamageWhenEHVerificationFails() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let profile = try await saveMigrationProfile(fixture: fixture)
+        let downloadsRoot = fixture.root.appendingPathComponent("Downloads", isDirectory: true)
+        let download = integrityDownload(gid: 702, pages: 2)
+        try writeIntegrityManifests(
+            root: downloadsRoot,
+            directoryName: "702",
+            gallery: download.gallery,
+            profileID: profile.id
+        )
+        let damagedPage = Data("keep-until-eh-works".utf8)
+        await fixture.server.seedFile(
+            "EhViewer/702/originals/00000001.jpg",
+            data: damagedPage
+        )
+        let repository = MigrationRepository(
+            downloads: [download],
+            bindings: [DownloadDirectoryBinding(
+                gid: 702,
+                directoryName: "702",
+                storageType: DownloadDirectoryBinding.smbStorageType,
+                storageProfileID: profile.id
+            )]
+        )
+        let repairer = IntegrityDownloadRepairer()
+        let integrity = NASIntegrityCoordinator(
+            repository: repository,
+            downloadRepairer: repairer,
+            detailRepository: IntegrityDetailRepository(failure: .network(.offline)),
+            smbStorage: fixture.service,
+            localDownloadRoot: downloadsRoot,
+            stateRoot: fixture.root.appendingPathComponent("IntegrityState")
+        )
+        try await integrity.start(profileID: profile.id)
+        try await eventually { await integrity.snapshot()?.state == .completed }
+        let scannedSnapshot = await integrity.snapshot()
+        let issueID = try XCTUnwrap(scannedSnapshot?.issues.first?.id)
+
+        do {
+            try await integrity.redownloadIssue(id: issueID)
+            XCTFail("Expected EH verification to fail")
+        } catch {
+            XCTAssertEqual(error as? AppError, .network(.offline))
+        }
+
+        let files = await fixture.server.files()
+        XCTAssertEqual(files["EhViewer/702/originals/00000001.jpg"], damagedPage)
+        XCTAssertFalse(files.keys.contains { $0.hasPrefix("EhViewer/DEL/702-") })
+        let requests = await repairer.redownloadRequests()
+        XCTAssertTrue(requests.isEmpty)
+        let failed = await integrity.snapshot()?.issues.first
+        XCTAssertEqual(failed?.status, .repairFailed)
+        XCTAssertNotNil(failed?.repairError)
+
+        try await integrity.skipIssue(id: issueID)
+        let skipped = await integrity.snapshot()?.issues.first
+        XCTAssertEqual(skipped?.status, .skipped)
+    }
+
+    func testNASDeletionQueuePersistsOfflineFailureAndResumesAfterRestart() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let profile = try await saveMigrationProfile(fixture: fixture)
+        let page = Data("delete-later".utf8)
+        await fixture.server.seedFile(
+            "EhViewer/801/originals/00000001.jpg",
+            data: page
+        )
+        await fixture.server.failNextMove(with: .network(.offline))
+        let stateRoot = fixture.root.appendingPathComponent("DeletionQueue", isDirectory: true)
+        let first = NASDeletionQueue(
+            smbStorage: fixture.service,
+            stateRoot: stateRoot,
+            monitorsNetworkChanges: false
+        )
+
+        try await first.enqueue(NASDeletionRequest(
+            galleryID: 801,
+            title: "Offline gallery",
+            profileID: profile.id,
+            directoryName: "801"
+        ))
+        try await eventually {
+            let snapshot = await first.snapshot()
+            return snapshot.tasks.first?.attempts == 1
+        }
+
+        let failed = await first.snapshot()
+        XCTAssertEqual(failed.pendingCount, 1)
+        XCTAssertEqual(failed.tasks.first?.lastError, "NAS 当前离线")
+        XCTAssertNotNil(failed.tasks.first?.nextAttemptAt)
+        let beforeRestartFiles = await fixture.server.files()
+        XCTAssertEqual(beforeRestartFiles["EhViewer/801/originals/00000001.jpg"], page)
+
+        let restored = NASDeletionQueue(
+            smbStorage: fixture.service,
+            stateRoot: stateRoot,
+            monitorsNetworkChanges: false
+        )
+        await restored.restoreAfterLaunch()
+        let restoredSnapshot = await restored.snapshot()
+        XCTAssertEqual(restoredSnapshot.tasks.first?.id, failed.tasks.first?.id)
+        XCTAssertEqual(restoredSnapshot.tasks.first?.attempts, 1)
+
+        await restored.retryNow()
+
+        let completed = await restored.snapshot()
+        XCTAssertTrue(completed.tasks.isEmpty)
+        let directories = await fixture.server.directories()
+        XCTAssertFalse(directories.contains("EhViewer/801"))
+        XCTAssertTrue(directories.contains("EhViewer/DEL/801"))
+        let files = await fixture.server.files()
+        XCTAssertEqual(files["EhViewer/DEL/801/originals/00000001.jpg"], page)
+    }
+
+    func testNASDeletionQueueTreatsMissingSourceAsIdempotentCompletion() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let profile = try await saveMigrationProfile(fixture: fixture)
+        let queue = NASDeletionQueue(
+            smbStorage: fixture.service,
+            stateRoot: fixture.root.appendingPathComponent("DeletionQueue", isDirectory: true),
+            monitorsNetworkChanges: false
+        )
+
+        try await queue.enqueue(NASDeletionRequest(
+            galleryID: 802,
+            profileID: profile.id,
+            directoryName: "802"
+        ))
+        try await eventually { await queue.snapshot().tasks.isEmpty }
+
+        let moves = await fixture.server.moves()
+        XCTAssertFalse(moves.contains { $0.0 == "EhViewer/802" })
+    }
+
     private struct Fixture {
         var root: URL
         var journalRoot: URL
@@ -497,6 +831,42 @@ final class SMBStorageBackendTests: XCTestCase {
         var gallery = Gallery(gid: gid)
         gallery.pages = pages
         return DownloadInfo(gallery: gallery, state: .finished)
+    }
+
+    private func integrityDownload(gid: Int64, pages: Int) -> DownloadInfo {
+        var gallery = Gallery(gid: gid)
+        gallery.token = "token-\(gid)"
+        gallery.title = "Gallery \(gid)"
+        gallery.pages = pages
+        return DownloadInfo(gallery: gallery, state: .finished)
+    }
+
+    private func writeIntegrityManifests(
+        root: URL,
+        directoryName: String,
+        gallery: Gallery,
+        profileID: String
+    ) throws {
+        let metadata = root.appendingPathComponent(directoryName + "/metadata", isDirectory: true)
+        try FileManager.default.createDirectory(at: metadata, withIntermediateDirectories: true)
+        var spider = SpiderInfo(gid: gallery.gid, token: gallery.token ?? "")
+        spider.pages = gallery.pages
+        spider.previewPages = 1
+        spider.previewPerPage = max(1, gallery.pages)
+        try Data(spider.serialized().utf8).write(
+            to: metadata.appendingPathComponent("gallery.ehviewer"),
+            options: [.atomic]
+        )
+        let manifest = GalleryStorageBindingManifest(
+            storageType: DownloadDirectoryBinding.smbStorageType,
+            profileID: profileID
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        try encoder.encode(manifest).write(
+            to: metadata.appendingPathComponent(".storage.json"),
+            options: [.atomic]
+        )
     }
 
     private func eventually(
@@ -567,6 +937,9 @@ private actor FakeSMBSession: SMBClientSession {
     func list(path: String, recursive: Bool) async throws -> [SMBResourceEntry] {
         try await server.list(path: path, recursive: recursive)
     }
+    func listDirectories(path: String) async throws -> [String] {
+        try await server.listDirectories(path: path)
+    }
     func descriptor(path: String) async -> SMBResourceEntry? { await server.descriptor(path: path) }
     func itemKind(path: String) async -> SMBItemKind? { await server.itemKind(path: path) }
     func read(path: String, range: GalleryResourceReadRange?) async throws -> Data {
@@ -588,6 +961,7 @@ private actor FakeSMBServer {
     private var storedDirectories: Set<String> = [""]
     private var moveLog: [(String, String)] = []
     private var nextWriteError: AppError?
+    private var nextMoveError: AppError?
     private var readDelay: Duration?
 
     func seedDirectory(_ path: String) {
@@ -608,6 +982,7 @@ private actor FakeSMBServer {
     func directories() -> Set<String> { storedDirectories }
     func moves() -> [(String, String)] { moveLog }
     func failNextWrite(with error: AppError) { nextWriteError = error }
+    func failNextMove(with error: AppError) { nextMoveError = error }
     func setReadDelay(milliseconds: Int) {
         readDelay = .milliseconds(max(0, milliseconds))
     }
@@ -629,6 +1004,17 @@ private actor FakeSMBServer {
             guard recursive || !relative.contains("/") else { return nil }
             return SMBResourceEntry(relativePath: relative, byteCount: Int64(data.count))
         }
+    }
+
+    func listDirectories(path: String) throws -> [String] {
+        let root = normalized(path)
+        guard storedDirectories.contains(root) else { throw AppError.file(.notFound) }
+        let prefix = root.isEmpty ? "" : root + "/"
+        return storedDirectories.compactMap { candidate -> String? in
+            guard candidate != root, candidate.hasPrefix(prefix) else { return nil }
+            let relative = String(candidate.dropFirst(prefix.count))
+            return relative.contains("/") || relative.isEmpty ? nil : relative
+        }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     func descriptor(path: String) -> SMBResourceEntry? {
@@ -664,6 +1050,10 @@ private actor FakeSMBServer {
     }
 
     func move(from source: String, to destination: String) throws {
+        if let error = nextMoveError {
+            nextMoveError = nil
+            throw error
+        }
         let source = normalized(source)
         let destination = normalized(destination)
         guard itemKind(path: destination) == nil,
@@ -764,6 +1154,63 @@ private actor MigrationSynchronizer: DownloadStorageMigrationSynchronizing {
             storageProfileID: smbProfileID
         ))
     }
+}
+
+private actor IntegrityDownloadRepairer: NASIntegrityDownloadRepairing {
+    struct RedownloadRequest: Sendable {
+        var gallery: Gallery
+        var profileID: String
+    }
+
+    private var removed: [Int64] = []
+    private var redownloads: [RedownloadRequest] = []
+
+    func removeDownloadForNASIntegrity(gid: Int64) {
+        if !removed.contains(gid) { removed.append(gid) }
+    }
+
+    func redownloadForNASIntegrity(gallery: Gallery, smbProfileID: String) {
+        if !redownloads.contains(where: { $0.gallery.gid == gallery.gid }) {
+            redownloads.append(RedownloadRequest(gallery: gallery, profileID: smbProfileID))
+        }
+    }
+
+    func removedGalleryIDs() -> [Int64] { removed }
+    func redownloadRequests() -> [RedownloadRequest] { redownloads }
+}
+
+private actor IntegrityDetailRepository: GalleryDetailRepository {
+    private let details: [Int64: GalleryDetail]
+    private let failure: AppError?
+    private var fetched: [Int64] = []
+
+    init(details: [Int64: GalleryDetail] = [:], failure: AppError? = nil) {
+        self.details = details
+        self.failure = failure
+    }
+
+    func fetchGalleryDetail(
+        gid: Int64,
+        token _: String,
+        forceRefresh _: Bool
+    ) throws -> GalleryDetail {
+        fetched.append(gid)
+        if let failure { throw failure }
+        guard let detail = details[gid] else { throw AppError.file(.notFound) }
+        return detail
+    }
+
+    func rateGallery(
+        gid _: Int64,
+        token _: String,
+        apiUID _: Int64,
+        apiKey _: String,
+        rating _: Double
+    ) throws -> GalleryRating {
+        throw AppError.unsupported(.backgroundExecution)
+    }
+
+    func fetchedGalleryIDs() -> [Int64] { fetched }
 }
 
 private actor CountingSMBTransport: SMBResourceTransport {

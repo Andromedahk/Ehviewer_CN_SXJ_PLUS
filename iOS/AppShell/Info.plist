@@ -4,8 +4,14 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>EhViewer</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>用于保护隐私内容，解锁 EhViewer 应用。</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>用于连接你配置的 SMB/NAS 存储、读取图库原图并提交已完成的下载。</string>
+	<string>用于发现同一 Wi-Fi 下的 EhViewer 设备、迁移数据库与下载，并连接你配置的 SMB/NAS 存储。</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_ehviewer-transfer._tcp</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -22,6 +28,7 @@
 	<array>
 		<string>org.ehviewer.ios.download.processing</string>
 		<string>org.ehviewer.ios.local-tags.processing</string>
+		<string>org.ehviewer.ios.nas-deletion.processing</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>

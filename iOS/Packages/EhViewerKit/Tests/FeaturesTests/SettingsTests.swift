@@ -27,6 +27,10 @@ final class SettingsTests: XCTestCase {
         await backing.set("http", forKey: AppSettingsKey.networkProxyMode)
         await backing.set("proxy.example.com", forKey: AppSettingsKey.networkProxyHost)
         await backing.set(3128, forKey: AppSettingsKey.networkProxyPort)
+        await backing.set(true, forKey: AppSettingsKey.privacyAppLockEnabled)
+        await backing.set(false, forKey: AppSettingsKey.privacyHideAppSwitcherPreview)
+        await backing.set(false, forKey: AppSettingsKey.privacyScreenCaptureProtection)
+        await backing.set("allowed", forKey: AppSettingsKey.analyticsConsent)
 
         let settings = AppSettingsStore(settings: backing)
         await settings.restore()
@@ -48,6 +52,10 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(settings.networkProxyMode, .http)
         XCTAssertEqual(settings.networkProxyHost, "proxy.example.com")
         XCTAssertEqual(settings.networkProxyPort, 3128)
+        XCTAssertTrue(settings.privacyAppLockEnabled)
+        XCTAssertFalse(settings.privacyHideAppSwitcherPreview)
+        XCTAssertFalse(settings.privacyScreenCaptureProtection)
+        XCTAssertEqual(settings.analyticsConsent, .allowed)
     }
 
     @MainActor
@@ -92,6 +100,10 @@ final class SettingsTests: XCTestCase {
         settings.setReaderBrightness(0.8)
         settings.setDownloadTimeout(.seconds300)
         settings.setLanguage(.japanese)
+        settings.setPrivacyAppLockEnabled(true)
+        settings.setPrivacyHideAppSwitcherPreview(false)
+        settings.setPrivacyScreenCaptureProtection(false)
+        settings.setAnalyticsConsent(.denied)
 
         await settings.persistNow()
 
@@ -119,6 +131,22 @@ final class SettingsTests: XCTestCase {
             forKey: AppSettingsKey.language,
             defaultValue: nil
         )
+        let storedAppLock = await backing.bool(
+            forKey: AppSettingsKey.privacyAppLockEnabled,
+            defaultValue: false
+        )
+        let storedPreviewProtection = await backing.bool(
+            forKey: AppSettingsKey.privacyHideAppSwitcherPreview,
+            defaultValue: true
+        )
+        let storedScreenCaptureProtection = await backing.bool(
+            forKey: AppSettingsKey.privacyScreenCaptureProtection,
+            defaultValue: true
+        )
+        let storedAnalyticsConsent = await backing.string(
+            forKey: AppSettingsKey.analyticsConsent,
+            defaultValue: nil
+        )
 
         XCTAssertEqual(storedDisplayMode, "grid")
         XCTAssertFalse(storedShowGalleryPages)
@@ -126,7 +154,57 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(storedBrightness, 0.8, accuracy: 0.001)
         XCTAssertEqual(storedTimeout, 300)
         XCTAssertEqual(storedLanguage, "ja")
+        XCTAssertTrue(storedAppLock)
+        XCTAssertFalse(storedPreviewProtection)
+        XCTAssertFalse(storedScreenCaptureProtection)
+        XCTAssertEqual(storedAnalyticsConsent, "denied")
     }
+
+    @MainActor
+    func testPrivacyGuardLocksOnBackgroundAndUnlocksWithBiometrics() async {
+        let settings = AppSettingsStore(settings: SettingsStoreProbe())
+        settings.setPrivacyAppLockEnabled(true)
+        settings.setPrivacyHideAppSwitcherPreview(true)
+        let authenticator = BiometricProbe(type: .faceID, result: true)
+        let guardModel = PrivacyGuardModel(
+            settings: settings,
+            authenticator: authenticator
+        )
+
+        await guardModel.restore()
+
+        XCTAssertTrue(guardModel.isLocked)
+        XCTAssertEqual(guardModel.biometryType, .faceID)
+        let firstUnlock = await guardModel.unlock()
+        XCTAssertTrue(firstUnlock)
+        XCTAssertFalse(guardModel.isLocked)
+
+        guardModel.scenePhaseDidChange(.inactive)
+        XCTAssertTrue(guardModel.isLocked)
+        XCTAssertTrue(guardModel.isShieldVisible)
+
+        let secondUnlock = await guardModel.unlock()
+        XCTAssertTrue(secondUnlock)
+        guardModel.scenePhaseDidChange(.active)
+        guardModel.screenCaptureDidChange(isCaptured: true)
+        XCTAssertTrue(guardModel.isShieldVisible)
+        guardModel.screenCaptureDidChange(isCaptured: false)
+        XCTAssertFalse(guardModel.isShieldVisible)
+    }
+}
+
+private actor BiometricProbe: BiometricAuthenticating {
+    let type: BiometricType
+    let result: Bool
+
+    init(type: BiometricType, result: Bool) {
+        self.type = type
+        self.result = result
+    }
+
+    func availableBiometry() async -> BiometricType { type }
+
+    func authenticate(reason _: String) async -> Bool { result }
 }
 
 private actor SettingsStoreProbe: SettingsStore {

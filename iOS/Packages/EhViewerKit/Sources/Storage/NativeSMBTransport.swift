@@ -30,6 +30,16 @@ actor NativeSMBTransport: SMBMutableResourceTransport {
         }
     }
 
+    func listDirectories(relativeTo root: String) async throws -> [String] {
+        let path = try await resolvedPath(root, allowsEmpty: true)
+        return try await pool.withSession(
+            profileID: profileID,
+            retryReadOnlyOperation: true
+        ) { session in
+            try await session.listDirectories(path: path)
+        }
+    }
+
     func fileDescriptor(at relativePath: String) async throws -> SMBResourceEntry? {
         let path = try await resolvedPath(relativePath, allowsEmpty: false)
         return try await pool.withSession(

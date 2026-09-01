@@ -265,6 +265,11 @@ public enum AppSettingsKey {
     public static let networkDoHEndpoint = "network_doh_endpoint"
     public static let networkDoHTimeout = "network_doh_timeout"
     public static let networkDomainFronting = "network_domain_fronting"
+
+    public static let privacyAppLockEnabled = "privacy_app_lock_enabled"
+    public static let privacyHideAppSwitcherPreview = "privacy_hide_app_switcher_preview"
+    public static let privacyScreenCaptureProtection = "privacy_screen_capture_protection"
+    public static let analyticsConsent = "analytics_consent"
 }
 
 /// Shared, observable owner for the scalar preferences exposed by the Settings feature.
@@ -323,6 +328,11 @@ public final class AppSettingsStore: ObservableObject {
     @Published public private(set) var networkDoHEndpoint = DoHConfiguration.androidEndpoint
     @Published public private(set) var networkDoHTimeout = 10
     @Published public private(set) var networkDomainFronting = false
+
+    @Published public private(set) var privacyAppLockEnabled = false
+    @Published public private(set) var privacyHideAppSwitcherPreview = true
+    @Published public private(set) var privacyScreenCaptureProtection = true
+    @Published public private(set) var analyticsConsent: AnalyticsConsent = .undecided
 
     private let settings: any SettingsStore
 
@@ -558,6 +568,23 @@ public final class AppSettingsStore: ObservableObject {
             forKey: AppSettingsKey.networkDomainFronting,
             defaultValue: false
         )
+
+        privacyAppLockEnabled = await settings.bool(
+            forKey: AppSettingsKey.privacyAppLockEnabled,
+            defaultValue: false
+        )
+        privacyHideAppSwitcherPreview = await settings.bool(
+            forKey: AppSettingsKey.privacyHideAppSwitcherPreview,
+            defaultValue: true
+        )
+        privacyScreenCaptureProtection = await settings.bool(
+            forKey: AppSettingsKey.privacyScreenCaptureProtection,
+            defaultValue: true
+        )
+        analyticsConsent = AnalyticsConsent(rawValue: await settings.string(
+            forKey: AppSettingsKey.analyticsConsent,
+            defaultValue: AnalyticsConsent.undecided.rawValue
+        ) ?? "") ?? .undecided
     }
 
     public func setDisplayMode(_ value: GalleryDisplayMode) {
@@ -795,6 +822,26 @@ public final class AppSettingsStore: ObservableObject {
         save(value, key: AppSettingsKey.networkDomainFronting)
     }
 
+    public func setPrivacyAppLockEnabled(_ value: Bool) {
+        privacyAppLockEnabled = value
+        save(value, key: AppSettingsKey.privacyAppLockEnabled)
+    }
+
+    public func setPrivacyHideAppSwitcherPreview(_ value: Bool) {
+        privacyHideAppSwitcherPreview = value
+        save(value, key: AppSettingsKey.privacyHideAppSwitcherPreview)
+    }
+
+    public func setPrivacyScreenCaptureProtection(_ value: Bool) {
+        privacyScreenCaptureProtection = value
+        save(value, key: AppSettingsKey.privacyScreenCaptureProtection)
+    }
+
+    public func setAnalyticsConsent(_ value: AnalyticsConsent) {
+        analyticsConsent = value
+        save(value.rawValue, key: AppSettingsKey.analyticsConsent)
+    }
+
     /// Builds the exact core-module values that the network composition root can consume.
     public func makeNetworkConfiguration() throws -> EffectiveNetworkConfiguration {
         let proxy: NetworkProxyConfiguration
@@ -929,6 +976,16 @@ public final class AppSettingsStore: ObservableObject {
         await settings.set(networkDoHEndpoint, forKey: AppSettingsKey.networkDoHEndpoint)
         await settings.set(networkDoHTimeout, forKey: AppSettingsKey.networkDoHTimeout)
         await settings.set(networkDomainFronting, forKey: AppSettingsKey.networkDomainFronting)
+        await settings.set(privacyAppLockEnabled, forKey: AppSettingsKey.privacyAppLockEnabled)
+        await settings.set(
+            privacyHideAppSwitcherPreview,
+            forKey: AppSettingsKey.privacyHideAppSwitcherPreview
+        )
+        await settings.set(
+            privacyScreenCaptureProtection,
+            forKey: AppSettingsKey.privacyScreenCaptureProtection
+        )
+        await settings.set(analyticsConsent.rawValue, forKey: AppSettingsKey.analyticsConsent)
     }
 
     private func save(_ value: String, key: String) {
