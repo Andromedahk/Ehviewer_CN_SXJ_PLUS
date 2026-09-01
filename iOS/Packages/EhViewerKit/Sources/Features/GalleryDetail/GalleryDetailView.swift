@@ -20,6 +20,7 @@ public struct GalleryDetailView: View {
         serverRepository: any GalleryServerInteractionRepository,
         libraryRepository: any LibraryRepository,
         downloadRepository: any DownloadRepository,
+        downloadController: any GalleryDownloadControlling,
         remoteFileDownloader: any RemoteFileDownloading,
         translator: GalleryTagTranslator = GalleryTagTranslator(),
         onNavigate: @escaping (GalleryNavigationTarget) -> Void = { _ in }
@@ -29,7 +30,8 @@ public struct GalleryDetailView: View {
             token: token,
             repository: repository,
             libraryRepository: libraryRepository,
-            downloadRepository: downloadRepository
+            downloadRepository: downloadRepository,
+            downloadController: downloadController
         ))
         self.translator = translator
         self.serverRepository = serverRepository
@@ -109,6 +111,16 @@ public struct GalleryDetailView: View {
         }
         .task {
             await viewModel.loadIfNeeded()
+        }
+        .task {
+            await viewModel.observeDownloads()
+        }
+        .alert("下载操作失败", isPresented: downloadErrorBinding) {
+            Button("好", role: .cancel) { viewModel.dismissDownloadActionError() }
+        } message: {
+            Text(viewModel.downloadActionError.map {
+                ErrorPresenter.presentation(for: $0).message
+            } ?? "请稍后重试。")
         }
         .sheet(isPresented: $showsRatingEditor, onDismiss: {
             viewModel.dismissRatingError()
@@ -346,6 +358,8 @@ public struct GalleryDetailView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+
+                downloadActionButton(detail)
             }
         }
     }
@@ -486,6 +500,16 @@ public struct GalleryDetailView: View {
     }
 
     private var downloadStatusTitle: String {
+        if let phase = viewModel.downloadSnapshot?.phase {
+            return switch phase {
+            case .queued: "等待下载"
+            case .downloading: "正在下载"
+            case .committing: "正在写入 NAS"
+            case .paused: "已暂停"
+            case .finished: "下载完成"
+            case .failed: "下载失败"
+            }
+        }
         guard let state = viewModel.downloadInfo?.state else { return "未下载" }
         return switch state {
         case .invalid, .none: "未下载"
@@ -500,6 +524,16 @@ public struct GalleryDetailView: View {
     }
 
     private var downloadSystemImage: String {
+        if let phase = viewModel.downloadSnapshot?.phase {
+            return switch phase {
+            case .queued: "clock"
+            case .downloading: "arrow.down.circle.fill"
+            case .committing: "externaldrive.connected.to.line.below"
+            case .paused: "pause.circle.fill"
+            case .finished: "checkmark.circle.fill"
+            case .failed: "exclamationmark.circle.fill"
+            }
+        }
         guard let state = viewModel.downloadInfo?.state else { return "arrow.down.circle" }
         return switch state {
         case .waiting: "clock"
@@ -509,6 +543,44 @@ public struct GalleryDetailView: View {
         case .goToNew: "sparkles"
         case .none, .unknown: "arrow.down.circle"
         }
+    }
+
+    @ViewBuilder
+    private func downloadActionButton(_ detail: GalleryDetail) -> some View {
+        switch viewModel.downloadSnapshot?.phase {
+        case .queued, .downloading, .committing:
+            Button("暂停下载", systemImage: "pause.fill") {
+                Task { await viewModel.pauseDownload() }
+            }
+            .buttonStyle(.bordered)
+        case .paused:
+            Button("继续下载", systemImage: "play.fill") {
+                Task { await viewModel.resumeDownload() }
+            }
+            .buttonStyle(.borderedProminent)
+        case .failed:
+            Button("重试下载", systemImage: "arrow.clockwise") {
+                Task { await viewModel.retryDownload() }
+            }
+            .buttonStyle(.borderedProminent)
+        case .finished:
+            Label("全部页面已保存", systemImage: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.green)
+        case nil:
+            Button("下载图库", systemImage: "arrow.down.circle") {
+                Task { await viewModel.startDownload() }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(detail.pageCount <= 0)
+        }
+    }
+
+    private var downloadErrorBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.downloadActionError != nil },
+            set: { if !$0 { viewModel.dismissDownloadActionError() } }
+        )
     }
 
     private func categoryTitle(_ category: Int) -> String {

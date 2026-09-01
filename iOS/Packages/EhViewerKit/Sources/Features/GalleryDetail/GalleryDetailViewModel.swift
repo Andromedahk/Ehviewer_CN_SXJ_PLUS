@@ -1,4 +1,5 @@
 import Domain
+import DownloadCore
 import Foundation
 
 @MainActor
@@ -6,6 +7,8 @@ public final class GalleryDetailViewModel: ObservableObject {
     @Published public private(set) var detail: GalleryDetail?
     @Published public private(set) var bookmark: BookmarkRecord?
     @Published public private(set) var downloadInfo: DownloadInfo?
+    @Published public private(set) var downloadSnapshot: GalleryDownloadSnapshot?
+    @Published public private(set) var downloadActionError: AppError?
     @Published public private(set) var error: AppError?
     @Published public private(set) var refreshError: AppError?
     @Published public private(set) var isLoading = false
@@ -17,6 +20,7 @@ public final class GalleryDetailViewModel: ObservableObject {
     private let repository: any GalleryDetailRepository
     private let libraryRepository: any LibraryRepository
     private let downloadRepository: any DownloadRepository
+    private let downloadController: (any GalleryDownloadControlling)?
     private var hasLoaded = false
 
     public init(
@@ -24,13 +28,15 @@ public final class GalleryDetailViewModel: ObservableObject {
         token: String,
         repository: any GalleryDetailRepository,
         libraryRepository: any LibraryRepository,
-        downloadRepository: any DownloadRepository
+        downloadRepository: any DownloadRepository,
+        downloadController: (any GalleryDownloadControlling)? = nil
     ) {
         self.gid = gid
         self.token = token
         self.repository = repository
         self.libraryRepository = libraryRepository
         self.downloadRepository = downloadRepository
+        self.downloadController = downloadController
     }
 
     public var currentPage: Int? {
@@ -48,6 +54,7 @@ public final class GalleryDetailViewModel: ObservableObject {
     }
 
     public var downloadProgress: Double? {
+        if let downloadSnapshot { return downloadSnapshot.fractionCompleted }
         guard let downloadInfo, downloadInfo.total > 0 else { return nil }
         return min(1, max(0, Double(downloadInfo.downloaded) / Double(downloadInfo.total)))
     }
@@ -67,6 +74,50 @@ public final class GalleryDetailViewModel: ObservableObject {
 
     public func dismissRatingError() {
         ratingError = nil
+    }
+
+    public func dismissDownloadActionError() {
+        downloadActionError = nil
+    }
+
+    public func observeDownloads() async {
+        guard let downloadController else { return }
+        applyDownloadSnapshots(await downloadController.snapshots())
+        let updates = await downloadController.updates()
+        for await snapshots in updates {
+            guard !Task.isCancelled else { break }
+            applyDownloadSnapshots(snapshots)
+        }
+    }
+
+    public func startDownload() async {
+        guard let downloadController, var gallery = detail?.gallery else { return }
+        gallery.pages = detail?.pageCount ?? gallery.pages
+        if let detail {
+            gallery.simpleTags = LocalGalleryTag.from(gallery: gallery, groups: detail.tags)
+                .map(\.qualified)
+        }
+        let requestGallery = gallery
+        await performDownloadAction {
+            try await downloadController.enqueue(gallery: requestGallery)
+        }
+    }
+
+    public func pauseDownload() async {
+        guard let downloadController else { return }
+        await downloadController.pause(gid: gid)
+    }
+
+    public func resumeDownload() async {
+        guard let downloadController else { return }
+        let galleryID = gid
+        await performDownloadAction { try await downloadController.resume(gid: galleryID) }
+    }
+
+    public func retryDownload() async {
+        guard let downloadController else { return }
+        let galleryID = gid
+        await performDownloadAction { try await downloadController.retry(gid: galleryID) }
     }
 
     @discardableResult
@@ -164,6 +215,37 @@ public final class GalleryDetailViewModel: ObservableObject {
         if let appError = error as? AppError { return appError }
         if error is CancellationError { return .cancelled }
         return .network(.badResponse)
+    }
+
+    private func applyDownloadSnapshots(_ snapshots: [GalleryDownloadSnapshot]) {
+        downloadSnapshot = snapshots.first { $0.id == gid }
+        guard let snapshot = downloadSnapshot else { return }
+        var info = DownloadInfo(gallery: snapshot.gallery)
+        info.state = switch snapshot.phase {
+        case .queued: .waiting
+        case .downloading: .downloading
+        case .committing: .updating
+        case .paused: .none
+        case .finished: .finished
+        case .failed: .failed
+        }
+        info.downloaded = snapshot.completedPages
+        info.finished = snapshot.completedPages
+        info.total = snapshot.totalPages
+        info.fileSize = snapshot.receivedBytes
+        downloadInfo = info
+    }
+
+    private func performDownloadAction(
+        _ operation: @escaping @Sendable () async throws -> Void
+    ) async {
+        downloadActionError = nil
+        do {
+            try await operation()
+        } catch {
+            let mapped = Self.map(error)
+            if mapped != .cancelled { downloadActionError = mapped }
+        }
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import Domain
 import SwiftUI
 
 /// The shell-level settings hierarchy. Each child owns only its form state; persistence remains
@@ -6,15 +7,21 @@ import SwiftUI
 public struct SettingsRootView: View {
     @ObservedObject private var themeStore: ThemeStore
     @ObservedObject private var settings: AppSettingsStore
+    private let smbStorage: (any SMBStorageManaging)?
+    private let storageMigration: (any StorageMigrationControlling)?
     private let onApplyNetworkSettings: (() async -> Bool)?
 
     public init(
         themeStore: ThemeStore,
         settings: AppSettingsStore,
+        smbStorage: (any SMBStorageManaging)? = nil,
+        storageMigration: (any StorageMigrationControlling)? = nil,
         onApplyNetworkSettings: (() async -> Bool)? = nil
     ) {
         _themeStore = ObservedObject(wrappedValue: themeStore)
         _settings = ObservedObject(wrappedValue: settings)
+        self.smbStorage = smbStorage
+        self.storageMigration = storageMigration
         self.onApplyNetworkSettings = onApplyNetworkSettings
     }
 
@@ -40,7 +47,11 @@ public struct SettingsRootView: View {
                 }
 
                 NavigationLink {
-                    DownloadSettingsView(settings: settings)
+                    DownloadSettingsView(
+                        settings: settings,
+                        smbStorage: smbStorage,
+                        storageMigration: storageMigration
+                    )
                 } label: {
                     Label("下载", systemImage: "arrow.down.circle")
                 }
@@ -282,7 +293,7 @@ public struct ReaderSettingsView: View {
                     }
                 }
                 Picker(
-                    "开始位置",
+                    "开页位置",
                     selection: binding(
                         get: \.readerStartPosition,
                         set: settings.setReaderStartPosition
@@ -342,6 +353,13 @@ public struct ReaderSettingsView: View {
             }
 
             Section("亮度") {
+                Toggle(
+                    "自定义阅读亮度",
+                    isOn: binding(
+                        get: \.readerCustomBrightness,
+                        set: settings.setReaderCustomBrightness
+                    )
+                )
                 HStack {
                     Image(systemName: "sun.min")
                     Slider(
@@ -350,7 +368,10 @@ public struct ReaderSettingsView: View {
                     )
                     Image(systemName: "sun.max.fill")
                 }
-                Text("阅读器打开时将由 ReaderCore 应用此偏好。")
+                .disabled(!settings.readerCustomBrightness)
+                Text(settings.readerCustomBrightness
+                     ? "进入阅读器时应用，退出或切到后台时恢复原亮度。"
+                     : "关闭时保持系统当前亮度。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -383,9 +404,17 @@ public struct ReaderSettingsView: View {
 
 public struct DownloadSettingsView: View {
     @ObservedObject private var settings: AppSettingsStore
+    private let smbStorage: (any SMBStorageManaging)?
+    private let storageMigration: (any StorageMigrationControlling)?
 
-    public init(settings: AppSettingsStore) {
+    public init(
+        settings: AppSettingsStore,
+        smbStorage: (any SMBStorageManaging)? = nil,
+        storageMigration: (any StorageMigrationControlling)? = nil
+    ) {
         _settings = ObservedObject(wrappedValue: settings)
+        self.smbStorage = smbStorage
+        self.storageMigration = storageMigration
     }
 
     public var body: some View {
@@ -405,6 +434,16 @@ public struct DownloadSettingsView: View {
                     "完成后保存到照片",
                     isOn: binding(get: \.downloadSaveToPhotos, set: settings.setDownloadSaveToPhotos)
                 )
+                if let smbStorage {
+                    NavigationLink {
+                        SMBStorageSettingsView(
+                            storage: smbStorage,
+                            migration: storageMigration
+                        )
+                    } label: {
+                        Label("原图存储", systemImage: "externaldrive.connected.to.line.below")
+                    }
+                }
             }
 
             Section("任务") {
@@ -436,7 +475,7 @@ public struct DownloadSettingsView: View {
                     )
                 )
                 Toggle(
-                    "阅读时同步下载进度",
+                    "阅读时保存已读页面",
                     isOn: binding(
                         get: \.downloadSyncWhileReading,
                         set: settings.setDownloadSyncWhileReading

@@ -70,9 +70,16 @@ public struct MainNavigationView: View {
     private let galleryServerRepository: any GalleryServerInteractionRepository
     private let libraryRepository: any LibraryRepository
     private let downloadRepository: any DownloadRepository
+    private let downloadController: any GalleryDownloadControlling
+    private let downloadMaintenance: any DownloadMaintenanceControlling
+    private let localTagRepository: any LocalGalleryTagRepository
+    private let localTagMaintenance: any LocalTagMaintenanceControlling
     private let remoteFileDownloader: any RemoteFileDownloading
     private let readerPipeline: ReaderPipeline
+    private let localGalleryLibrary: any LocalGalleryLibrary
     private let networking: EhAPIClient
+    private let smbStorage: (any SMBStorageManaging)?
+    private let storageMigration: (any StorageMigrationControlling)?
     private let settings: any SettingsStore
     private let searchRepository: any SearchRulesRepository
     private let onSignOut: () -> Void
@@ -91,12 +98,19 @@ public struct MainNavigationView: View {
         galleryServerRepository: any GalleryServerInteractionRepository,
         libraryRepository: any LibraryRepository,
         downloadRepository: any DownloadRepository,
+        downloadController: any GalleryDownloadControlling,
+        downloadMaintenance: any DownloadMaintenanceControlling,
+        localTagRepository: any LocalGalleryTagRepository,
+        localTagMaintenance: any LocalTagMaintenanceControlling,
         remoteFileDownloader: any RemoteFileDownloading,
         readerPipeline: ReaderPipeline,
+        localGalleryLibrary: any LocalGalleryLibrary,
         settings: any SettingsStore,
         searchRepository: any SearchRulesRepository,
         themeStore: ThemeStore,
         appSettings: AppSettingsStore,
+        smbStorage: (any SMBStorageManaging)? = nil,
+        storageMigration: (any StorageMigrationControlling)? = nil,
         networking: EhAPIClient,
         pendingExternalRoute: Binding<ExternalEntryRoute?> = .constant(nil),
         onSignOut: @escaping () -> Void = {},
@@ -115,9 +129,16 @@ public struct MainNavigationView: View {
         self.galleryServerRepository = galleryServerRepository
         self.libraryRepository = libraryRepository
         self.downloadRepository = downloadRepository
+        self.downloadController = downloadController
+        self.downloadMaintenance = downloadMaintenance
+        self.localTagRepository = localTagRepository
+        self.localTagMaintenance = localTagMaintenance
         self.remoteFileDownloader = remoteFileDownloader
         self.readerPipeline = readerPipeline
+        self.localGalleryLibrary = localGalleryLibrary
         self.networking = networking
+        self.smbStorage = smbStorage
+        self.storageMigration = storageMigration
         self.settings = settings
         self.searchRepository = searchRepository
         self.onSignOut = onSignOut
@@ -259,11 +280,22 @@ public struct MainNavigationView: View {
         case .filterRules:
             FilterRulesView(repository: searchRepository)
         case .downloads:
-            ArchiveDocumentImporterView(pendingURL: $pendingArchiveURL)
+            DownloadsView(
+                repository: downloadRepository,
+                controller: downloadController,
+                maintenance: downloadMaintenance,
+                localTagRepository: localTagRepository,
+                localTagMaintenance: localTagMaintenance,
+                localGalleryLibrary: localGalleryLibrary,
+                readerConfiguration: appSettings.readerConfiguration,
+                pendingArchiveURL: $pendingArchiveURL
+            )
         case .settings:
             SettingsRootView(
                 themeStore: themeStore,
                 settings: appSettings,
+                smbStorage: smbStorage,
+                storageMigration: storageMigration,
                 onApplyNetworkSettings: applyNetworkSettings
             )
         }
@@ -302,6 +334,7 @@ public struct MainNavigationView: View {
                 serverRepository: galleryServerRepository,
                 libraryRepository: libraryRepository,
                 downloadRepository: downloadRepository,
+                downloadController: downloadController,
                 remoteFileDownloader: remoteFileDownloader,
                 onNavigate: navigate
             )

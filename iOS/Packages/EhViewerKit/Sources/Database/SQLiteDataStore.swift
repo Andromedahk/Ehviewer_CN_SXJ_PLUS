@@ -3,7 +3,8 @@ import Domain
 /// Repository adapter injected into features and use cases.
 ///
 /// It keeps the SQLite actor itself out of `Domain` while satisfying the domain persistence ports.
-public struct SQLiteDataStore: DownloadRepository, LibraryRepository, SearchRulesRepository, Sendable {
+public struct SQLiteDataStore: DownloadRepository, DownloadMaintenanceRepository, LibraryRepository,
+    SearchRulesRepository, LocalGalleryTagRepository, Sendable {
     public let writer: DatabaseWriter
 
     public init(writer: DatabaseWriter) {
@@ -31,12 +32,41 @@ public struct SQLiteDataStore: DownloadRepository, LibraryRepository, SearchRule
         }
     }
 
+    public func moveDownload(from sourceIndex: Int, to destinationIndex: Int) async throws {
+        try await mapped { try await $0.moveDownload(from: sourceIndex, to: destinationIndex) }
+    }
+
     public func directoryBinding(gid: Int64) async throws -> DownloadDirectoryBinding? {
         try await mapped { try await $0.directoryBinding(gid: gid) }
     }
 
     public func upsertDirectoryBinding(_ binding: DownloadDirectoryBinding) async throws {
         try await mapped { try await $0.upsertDirectoryBinding(binding) }
+    }
+
+    public func maintenanceDownloads() async throws -> [DownloadInfo] {
+        try await downloads(state: nil, label: nil)
+    }
+
+    public func maintenanceDirectoryBindings() async throws -> [DownloadDirectoryBinding] {
+        try await mapped { try await $0.allDirectoryBindings() }
+    }
+
+    public func restoreDownload(
+        _ download: DownloadInfo,
+        directoryBinding: DownloadDirectoryBinding
+    ) async throws {
+        try await mapped {
+            try await $0.restoreDownload(download, directoryBinding: directoryBinding)
+        }
+    }
+
+    public func updateDownloadState(gid: Int64, state: DownloadState) async throws -> Bool {
+        try await mapped { try await $0.updateDownloadState(gid: gid, state: state) }
+    }
+
+    public func deleteMaintenanceDirectoryBinding(gid: Int64) async throws -> Bool {
+        try await mapped { try await $0.deleteDirectoryBinding(gid: gid) }
     }
 
     public func downloadLabels() async throws -> [DownloadLabelRecord] {
@@ -54,6 +84,65 @@ public struct SQLiteDataStore: DownloadRepository, LibraryRepository, SearchRule
     public func deleteDownloadLabel(id: Int64, movingDownloadsTo replacement: String?) async throws {
         try await mapped {
             try await $0.deleteDownloadLabel(id: id, movingDownloadsTo: replacement)
+        }
+    }
+
+    public func replaceLocalTags(gid: Int64, tags: [String], updatedAt: Int64) async throws {
+        try await mapped { try await $0.replaceLocalTags(gid: gid, tags: tags, updatedAt: updatedAt) }
+    }
+
+    public func removeLocalTags(gid: Int64) async throws {
+        try await mapped { try await $0.removeLocalTags(gid: gid) }
+    }
+
+    public func localTags(gid: Int64) async throws -> [String] {
+        try await mapped { try await $0.localTags(gid: gid) }
+    }
+
+    public func hasLocalTags(gid: Int64) async throws -> Bool {
+        try await mapped { try await $0.hasLocalTags(gid: gid) }
+    }
+
+    public func searchLocalTags(_ query: String) async throws -> Set<Int64> {
+        try await mapped { try await $0.searchLocalTags(query) }
+    }
+
+    public func rebuildLocalTagIndex() async throws {
+        try await mapped { try await $0.rebuildLocalTagIndex() }
+    }
+
+    public func localTagUpdateSnapshot() async throws -> LocalTagUpdateSnapshot? {
+        try await mapped { try await $0.localTagUpdateSnapshot() }
+    }
+
+    public func createLocalTagUpdate(
+        mode: LocalTagUpdateMode,
+        downloads: [DownloadInfo]
+    ) async throws -> LocalTagUpdateSnapshot {
+        try await mapped { try await $0.createLocalTagUpdate(mode: mode, downloads: downloads) }
+    }
+
+    public func nextLocalTagUpdateItems(limit: Int) async throws -> [LocalTagUpdateItem] {
+        try await mapped { try await $0.nextLocalTagUpdateItems(limit: limit) }
+    }
+
+    public func setLocalTagUpdateState(
+        _ state: LocalTagUpdateState,
+        errorMessage: String?
+    ) async throws {
+        try await mapped { try await $0.setLocalTagUpdateState(state, errorMessage: errorMessage) }
+    }
+
+    public func setLocalTagUpdateCurrentGID(_ gid: Int64?) async throws {
+        try await mapped { try await $0.setLocalTagUpdateCurrentGID(gid) }
+    }
+
+    public func completeLocalTagUpdateItem(
+        _ item: LocalTagUpdateItem,
+        statusTagged: Bool
+    ) async throws {
+        try await mapped {
+            try await $0.completeLocalTagUpdateItem(item, statusTagged: statusTagged)
         }
     }
 

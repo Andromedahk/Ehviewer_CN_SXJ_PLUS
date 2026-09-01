@@ -17,6 +17,20 @@ let package = Package(
         .library(name: "Storage", targets: ["Storage"]),
         .library(name: "Features", targets: ["Features"])
     ],
+    dependencies: [
+        .package(
+            url: "https://github.com/everpcpc/libarchive-swift",
+            exact: "0.1.10"
+        ),
+        .package(
+            url: "https://github.com/tsolomko/SWCompression",
+            exact: "4.9.0"
+        ),
+        .package(
+            url: "https://github.com/amosavian/AMSMB2",
+            exact: "4.0.3"
+        )
+    ],
     targets: [
         .target(
             name: "Domain",
@@ -45,7 +59,12 @@ let package = Package(
         ),
         .target(
             name: "Storage",
-            dependencies: ["Domain"],
+            dependencies: [
+                "Domain",
+                .product(name: "AMSMB2", package: "AMSMB2"),
+                .product(name: "LibArchive", package: "libarchive-swift"),
+                .product(name: "SWCompression", package: "SWCompression")
+            ],
             path: "Sources/Storage",
             linkerSettings: [.linkedLibrary("z")]
         ),
@@ -78,7 +97,7 @@ let package = Package(
         ),
         .testTarget(
             name: "DownloadCoreTests",
-            dependencies: ["DownloadCore"],
+            dependencies: ["DownloadCore", "Database"],
             path: "Tests/DownloadCoreTests",
             resources: [.copy("Resources")]
         ),

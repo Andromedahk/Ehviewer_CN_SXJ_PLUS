@@ -11,7 +11,7 @@ final class DatabaseTests: XCTestCase {
         try await writer.migrate()
 
         let version = try await writer.schemaVersion()
-        XCTAssertEqual(version, 8)
+        XCTAssertEqual(version, 9)
         XCTAssertEqual(version, DatabaseModule.schemaVersion)
         XCTAssertEqual(DatabaseModule.name, "Database")
     }
@@ -49,6 +49,109 @@ final class DatabaseTests: XCTestCase {
         let bindingAfterDeletion = try await writer.directoryBinding(gid: 101)
         XCTAssertTrue(deletedDownload)
         XCTAssertNil(bindingAfterDeletion)
+    }
+
+    func testMaintenanceRestoreRollsBackListItemWhenBindingIsInvalid() async throws {
+        let writer = DatabaseWriter()
+        let download = makeDownload(gid: 109, title: "Recoverable")
+
+        do {
+            try await writer.restoreDownload(
+                download,
+                directoryBinding: DownloadDirectoryBinding(gid: -1, directoryName: "109")
+            )
+            XCTFail("Expected the invalid binding to reject the whole restore transaction")
+        } catch {
+            // Expected: the directory validation happens after the download upsert, inside one
+            // transaction, so observing no row below proves the first write was rolled back.
+        }
+
+        let persisted = try await writer.download(gid: download.gid)
+        XCTAssertNil(persisted)
+    }
+
+    func testDownloadOrderingPersistsAfterMove() async throws {
+        let writer = DatabaseWriter()
+        for (gid, time) in [(1, 3_000), (2, 2_000), (3, 1_000)] {
+            var download = makeDownload(gid: Int64(gid), title: "Download \(gid)")
+            download.time = Int64(time)
+            try await writer.upsertDownload(download)
+        }
+
+        try await writer.moveDownload(from: 0, to: 2)
+
+        let reordered = try await writer.downloads().map(\.gid)
+        XCTAssertEqual(reordered, [2, 3, 1])
+    }
+
+    func testLocalTagsPersistSearchOfflineAndDeleteWithDownload() async throws {
+        let writer = DatabaseWriter()
+        var first = makeDownload(gid: 110, title: "First")
+        first.simpleTags = ["Artist:Alice", "language:chinese"]
+        var second = makeDownload(gid: 111, title: "Second")
+        second.simpleTags = ["artist:bob", "language:english"]
+        try await writer.upsertDownload(first)
+        try await writer.upsertDownload(second)
+        try await writer.replaceLocalTags(
+            gid: first.gid,
+            tags: [" Artist : Alice ", "language:Chinese", "artist:alice"],
+            updatedAt: 1_000
+        )
+        try await writer.replaceLocalTags(
+            gid: second.gid,
+            tags: second.simpleTags ?? [],
+            updatedAt: 2_000
+        )
+
+        let persisted = try await writer.download(gid: first.gid)
+        let normalized = try await writer.localTags(gid: first.gid)
+        let match = try await writer.searchLocalTags("artist:ali  language:chi*")
+        let mismatch = try await writer.searchLocalTags("artist:ali  language:eng")
+
+        XCTAssertEqual(persisted?.simpleTags, ["artist:alice", "language:chinese"])
+        XCTAssertEqual(normalized, ["artist:alice", "language:chinese"])
+        XCTAssertEqual(match, [first.gid])
+        XCTAssertTrue(mismatch.isEmpty)
+
+        _ = try await writer.deleteDownload(gid: first.gid)
+        let hasTagsAfterDeletion = try await writer.hasLocalTags(gid: first.gid)
+        XCTAssertFalse(hasTagsAfterDeletion)
+    }
+
+    func testLocalTagUpdateTaskCheckpointsAndSelectsMissingDownloads() async throws {
+        let writer = DatabaseWriter()
+        let tagged = makeDownload(gid: 120, title: "Tagged")
+        let missing = makeDownload(gid: 121, title: "Missing")
+        try await writer.upsertDownload(tagged)
+        try await writer.upsertDownload(missing)
+        try await writer.replaceLocalTags(
+            gid: tagged.gid,
+            tags: ["artist:known"],
+            updatedAt: 1
+        )
+
+        let created = try await writer.createLocalTagUpdate(
+            mode: .missingOnly,
+            downloads: [tagged, missing]
+        )
+        let items = try await writer.nextLocalTagUpdateItems(limit: 25)
+        XCTAssertEqual(created.total, 1)
+        XCTAssertEqual(items.map(\.gid), [missing.gid])
+
+        let item = try XCTUnwrap(items.first)
+        try await writer.setLocalTagUpdateState(.running, errorMessage: nil)
+        try await writer.setLocalTagUpdateCurrentGID(item.gid)
+        try await writer.completeLocalTagUpdateItem(item, statusTagged: true)
+        try await writer.setLocalTagUpdateState(.completed, errorMessage: nil)
+
+        let persistedSnapshot = try await writer.localTagUpdateSnapshot()
+        let completed = try XCTUnwrap(persistedSnapshot)
+        XCTAssertEqual(completed.state, .completed)
+        XCTAssertEqual(completed.completed, 1)
+        XCTAssertEqual(completed.statusTagged, 1)
+        XCTAssertNil(completed.currentGID)
+        let remainingItems = try await writer.nextLocalTagUpdateItems(limit: 25)
+        XCTAssertTrue(remainingItems.isEmpty)
     }
 
     func testLibrarySearchBookmarkTagsFiltersAndBlacklistRoundTrip() async throws {
@@ -237,7 +340,7 @@ final class DatabaseTests: XCTestCase {
         let writer = try DatabaseWriter(url: url)
 
         let version = try await writer.schemaVersion()
-        XCTAssertEqual(version, 8)
+        XCTAssertEqual(version, 9)
         let download = try await writer.download(gid: 404)
         XCTAssertEqual(download?.title, "Legacy row")
         XCTAssertNil(download?.archiveUri)

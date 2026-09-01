@@ -18,6 +18,9 @@ final class SettingsTests: XCTestCase {
         await backing.set("large", forKey: AppSettingsKey.thumbnailSize)
         await backing.set("en", forKey: AppSettingsKey.language)
         await backing.set("landscape", forKey: AppSettingsKey.readerRotation)
+        await backing.set("bottomRight", forKey: AppSettingsKey.readerStartPosition)
+        await backing.set(true, forKey: AppSettingsKey.readerCustomBrightness)
+        await backing.set(0.72, forKey: AppSettingsKey.readerBrightness)
         await backing.set(5, forKey: AppSettingsKey.readerWaitSeconds)
         await backing.set(7, forKey: AppSettingsKey.downloadConcurrency)
         await backing.set("width1600", forKey: AppSettingsKey.downloadImageSize)
@@ -34,6 +37,11 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(settings.thumbnailSize, .large)
         XCTAssertEqual(settings.language, .english)
         XCTAssertEqual(settings.readerRotation, .landscape)
+        XCTAssertEqual(settings.readerStartPosition, .bottomRight)
+        XCTAssertTrue(settings.readerCustomBrightness)
+        XCTAssertEqual(settings.readerBrightness, 0.72, accuracy: 0.001)
+        XCTAssertTrue(settings.readerConfiguration.usesCustomBrightness)
+        XCTAssertEqual(settings.readerConfiguration.startPosition, "bottomRight")
         XCTAssertEqual(settings.readerWaitSeconds, 5)
         XCTAssertEqual(settings.downloadConcurrency, 7)
         XCTAssertEqual(settings.downloadImageSize, .width1600)
@@ -80,6 +88,7 @@ final class SettingsTests: XCTestCase {
         let settings = AppSettingsStore(settings: backing)
         settings.setDisplayMode(.grid)
         settings.setShowGalleryPages(false)
+        settings.setReaderCustomBrightness(true)
         settings.setReaderBrightness(0.8)
         settings.setDownloadTimeout(.seconds300)
         settings.setLanguage(.japanese)
@@ -98,6 +107,10 @@ final class SettingsTests: XCTestCase {
             forKey: AppSettingsKey.readerBrightness,
             defaultValue: 0
         )
+        let storedCustomBrightness = await backing.bool(
+            forKey: AppSettingsKey.readerCustomBrightness,
+            defaultValue: false
+        )
         let storedTimeout = await backing.integer(
             forKey: AppSettingsKey.downloadTimeout,
             defaultValue: 0
@@ -109,6 +122,7 @@ final class SettingsTests: XCTestCase {
 
         XCTAssertEqual(storedDisplayMode, "grid")
         XCTAssertFalse(storedShowGalleryPages)
+        XCTAssertTrue(storedCustomBrightness)
         XCTAssertEqual(storedBrightness, 0.8, accuracy: 0.001)
         XCTAssertEqual(storedTimeout, 300)
         XCTAssertEqual(storedLanguage, "ja")

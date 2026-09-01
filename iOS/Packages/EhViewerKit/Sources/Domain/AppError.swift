@@ -26,6 +26,9 @@ public enum FileFailure: String, Equatable, Sendable {
     case notReadable
     case notWritable
     case invalidFormat
+    case corrupt
+    case emptyArchive
+    case encryptedArchive
     case conflict
 }
 

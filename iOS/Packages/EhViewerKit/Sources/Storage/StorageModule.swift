@@ -11,6 +11,8 @@ public actor StorageCoordinator {
     public let settings: any SettingsStore
     public let secureStorage: any SecureStore
     public let galleryStorage: UnifiedGalleryStorage
+    /// Immutable, Sendable composition dependency that callers can wire without hopping actors.
+    public nonisolated let smb: SMBStorageService
 
     public init(
         logger: any AppLogger = NoopLogger(),
@@ -22,6 +24,11 @@ public actor StorageCoordinator {
         self.settings = settings
         self.secureStorage = secureStorage
         self.galleryStorage = galleryStorage
+        smb = SMBStorageService(
+            settings: settings,
+            secureStorage: secureStorage,
+            galleryStorage: galleryStorage
+        )
     }
 
     public func prepareApplicationSupport() {

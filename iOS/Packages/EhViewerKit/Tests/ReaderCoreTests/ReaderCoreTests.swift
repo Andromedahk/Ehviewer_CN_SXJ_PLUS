@@ -61,6 +61,30 @@ final class ReaderCoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: second.url), Data("archive".utf8))
     }
 
+    func testArchiveReaderRecognizesAndCopiesImageDirectory() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("EhViewerDirectoryReader-\(UUID().uuidString)", isDirectory: true)
+        let source = root.appendingPathComponent("Comic", isDirectory: true)
+        let destination = root.appendingPathComponent("managed", isDirectory: true)
+        try fileManager.createDirectory(at: source, withIntermediateDirectories: true)
+        try Data([0xFF, 0xD8, 0xFF, 0x00]).write(to: source.appendingPathComponent("1.jpg"))
+        defer { try? fileManager.removeItem(at: root) }
+
+        let inspected = try ArchiveReader.inspect(source, fileManager: fileManager)
+        let imported = try ArchiveReader.importDocument(
+            from: source,
+            destinationDirectory: destination,
+            fileManager: fileManager
+        )
+
+        XCTAssertEqual(inspected.format, .directory)
+        XCTAssertEqual(imported.format, .directory)
+        XCTAssertTrue(fileManager.fileExists(
+            atPath: imported.url.appendingPathComponent("1.jpg").path
+        ))
+    }
+
     func testSessionBootstrapsTokensAndUsesCachedPageWithoutNetworkDownload() async throws {
         let gallery = makeGallery(pageCount: 3)
         let network = TestReaderNetwork(pageCount: 3)
@@ -94,7 +118,9 @@ final class ReaderCoreTests: XCTestCase {
     }
 
     func testSessionPublishesDownloadProgressAndStoresCompletedPage() async throws {
-        let network = TestReaderNetwork(pageCount: 2)
+        // Leave the intermediate progress state observable before the bufferingNewest(1) stream
+        // is replaced by the completion snapshot.
+        let network = TestReaderNetwork(pageCount: 2, downloadDelay: .milliseconds(20))
         let pageStore = TestReaderPageStore()
         let session = ReaderSession(
             gallery: makeGallery(pageCount: 2),
@@ -309,6 +335,81 @@ final class ReaderCoreTests: XCTestCase {
         XCTAssertEqual(counts.downloads, 1)
     }
 
+    func testSessionRestoresDownloadProgressAndReadsFormalPageWithoutNetwork() async throws {
+        let gallery = makeGallery(pageCount: 2)
+        var restored = SpiderInfo(gid: gallery.gid, token: gallery.token)
+        restored.pages = 2
+        restored.previewPages = 1
+        restored.previewPerPage = 2
+        restored.startPage = 1
+        let formal = ReaderPageContent(
+            data: jpegData(0x41),
+            contentType: "image/jpeg",
+            fileExtension: "jpg",
+            origin: .downloadDirectory
+        )
+        let synchronizer = ReaderDownloadSynchronizerStub(
+            pages: [1: formal],
+            restoredProgress: restored
+        )
+        let network = TestReaderNetwork(pageCount: 2)
+        let progressStore = TestReaderProgressStore()
+        let session = ReaderSession(
+            gallery: gallery,
+            network: network,
+            pageStore: TestReaderPageStore(),
+            progressStore: progressStore,
+            downloadSynchronizer: synchronizer,
+            configuration: ReaderSessionConfiguration(
+                pageRequestAttempts: 1,
+                synchronizesDownloadsWhileReading: true
+            )
+        )
+
+        let started = try await session.start()
+        let result = try await session.requestPage(1)
+        let counts = await network.counts()
+        let managedProgress = await progressStore.value()
+
+        XCTAssertEqual(started.currentPage, 1)
+        XCTAssertEqual(managedProgress?.startPage, 1)
+        XCTAssertEqual(counts.tokenPages, 0)
+        XCTAssertEqual(counts.downloads, 0)
+        guard case let .ready(content) = result else {
+            return XCTFail("Expected formal download page")
+        }
+        XCTAssertEqual(content, formal)
+    }
+
+    func testDownloadedReaderPageIsOfferedToSynchronizerAndUsesFormalResult() async throws {
+        let synchronizer = ReaderDownloadSynchronizerStub()
+        let network = TestReaderNetwork(pageCount: 1)
+        let session = ReaderSession(
+            gallery: makeGallery(pageCount: 1),
+            network: network,
+            pageStore: TestReaderPageStore(),
+            progressStore: TestReaderProgressStore(),
+            downloadSynchronizer: synchronizer,
+            configuration: ReaderSessionConfiguration(
+                pageRequestAttempts: 1,
+                synchronizesDownloadsWhileReading: true
+            )
+        )
+
+        let result = try await session.requestPage(0)
+        let storedIndexes = await synchronizer.storedPageIndexes()
+        let synchronizationFlags = await synchronizer.storeSynchronizationFlags()
+        let counts = await network.counts()
+
+        XCTAssertEqual(storedIndexes, [0])
+        XCTAssertEqual(synchronizationFlags, [true])
+        XCTAssertEqual(counts.downloads, 1)
+        guard case let .ready(content) = result else {
+            return XCTFail("Expected synchronized page")
+        }
+        XCTAssertEqual(content.origin, .downloadDirectory)
+    }
+
     private func makeGallery(pageCount: Int) -> Gallery {
         var gallery = Gallery(gid: 42)
         gallery.token = "0123456789"
@@ -495,4 +596,64 @@ private actor TestReaderProgressStore: ReaderProgressStore {
     func value() -> SpiderInfo? {
         progress
     }
+}
+
+private actor ReaderDownloadSynchronizerStub: ReaderDownloadSynchronizing {
+    private var pages: [Int: ReaderPageContent]
+    private let restoredProgress: SpiderInfo?
+    private var storedIndexes: [Int] = []
+    private var synchronizationFlags: [Bool] = []
+    private var progressUpdates: [SpiderInfo] = []
+    private var failures: [Int] = []
+
+    init(
+        pages: [Int: ReaderPageContent] = [:],
+        restoredProgress: SpiderInfo? = nil
+    ) {
+        self.pages = pages
+        self.restoredProgress = restoredProgress
+    }
+
+    func pageForReading(
+        gallery: Gallery,
+        index: Int,
+        synchronizeIfMissing: Bool
+    ) -> ReaderPageContent? {
+        pages[index]
+    }
+
+    func storePageFromReader(
+        gallery: Gallery,
+        index: Int,
+        payload: ReaderPagePayload,
+        synchronizeIfMissing: Bool
+    ) -> ReaderPageContent? {
+        storedIndexes.append(index)
+        synchronizationFlags.append(synchronizeIfMissing)
+        let content = ReaderPageContent(
+            data: payload.data,
+            contentType: payload.contentType,
+            fileExtension: payload.fileExtension,
+            origin: .downloadDirectory
+        )
+        pages[index] = content
+        return content
+    }
+
+    func readerPageLoadDidFail(gallery: Gallery, index: Int) {
+        failures.append(index)
+    }
+
+    func loadReadingProgress(gallery: Gallery) -> SpiderInfo? {
+        restoredProgress
+    }
+
+    func updateReadingProgress(_ progress: SpiderInfo, gallery: Gallery) {
+        progressUpdates.append(progress)
+    }
+
+    func readerSessionDidClose(gallery: Gallery) {}
+
+    func storedPageIndexes() -> [Int] { storedIndexes }
+    func storeSynchronizationFlags() -> [Bool] { synchronizationFlags }
 }

@@ -5,6 +5,8 @@ import SwiftUI
 
 @main
 struct EhViewerApp: App {
+    @UIApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var lifecycleDelegate
+
     private let container: AppContainer?
     private let startupError: AppError?
 
@@ -13,6 +15,12 @@ struct EhViewerApp: App {
             let container = try CompositionRoot().makeContainer()
             self.container = container
             startupError = nil
+            BackgroundDownloadTasks.register(
+                coordinator: container.downloads,
+                localTags: container.localTags
+            )
+            Task { await container.downloads.performBackgroundMaintenance() }
+            Task { await container.localTags.prepareIndex() }
             container.logger.info("AppShell started")
         } catch {
             container = nil

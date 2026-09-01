@@ -14,8 +14,8 @@ public struct ArchiveResourceEntry: Equatable, Sendable {
     }
 }
 
-/// Container-specific decoding is kept behind this interface. ZIP/CBZ is provided by Storage;
-/// RAR/CBR and 7z backends can be added without changing the reader-facing contract.
+/// Container-specific decoding is kept behind this interface so ZIP/CBZ, RAR/CBR and 7z share
+/// the same reader-facing contract.
 public protocol ArchiveContainerReading: Sendable {
     func entries() async throws -> [ArchiveResourceEntry]
     func readEntry(at path: String) async throws -> Data
@@ -26,17 +26,20 @@ public struct ArchiveResourceLayout: Equatable, Sendable {
     public let thumbnailsRoot: String
     public let metadataRoot: String
     public let includesLegacyRootFiles: Bool
+    public let includesLegacyNestedFiles: Bool
 
     public init(
         originalsRoot: String = "originals",
         thumbnailsRoot: String = "thumbnails",
         metadataRoot: String = "metadata",
-        includesLegacyRootFiles: Bool = true
+        includesLegacyRootFiles: Bool = true,
+        includesLegacyNestedFiles: Bool = false
     ) throws {
         self.originalsRoot = try Self.validatedRoot(originalsRoot)
         self.thumbnailsRoot = try Self.validatedRoot(thumbnailsRoot)
         self.metadataRoot = try Self.validatedRoot(metadataRoot)
         self.includesLegacyRootFiles = includesLegacyRootFiles
+        self.includesLegacyNestedFiles = includesLegacyNestedFiles
     }
 
     private static func validatedRoot(_ root: String) throws -> String {
@@ -121,7 +124,9 @@ public actor ArchiveGalleryStorageReader: GalleryStorageReader {
             return GalleryResourceLocator(namespace: .original, path: path)
         }
 
-        guard layout.includesLegacyRootFiles, !value.contains("/") else { return nil }
+        let acceptsLegacyPath = layout.includesLegacyNestedFiles
+            || (layout.includesLegacyRootFiles && !value.contains("/"))
+        guard acceptsLegacyPath else { return nil }
         let pathExtension = URL(fileURLWithPath: value).pathExtension.lowercased()
         let namespace: GalleryResourceNamespace
         switch pathExtension {
@@ -158,9 +163,20 @@ public actor ZIPArchiveContainer: ArchiveContainerReading {
     private let records: [Record]
     private let maximumEntryByteCount: Int64
 
-    public init(url: URL, maximumEntryByteCount: Int64 = 512 * 1_024 * 1_024) throws {
-        guard maximumEntryByteCount > 0 else { throw AppError.file(.invalidFormat) }
+    public init(
+        url: URL,
+        maximumArchiveByteCount: Int64 = 2 * 1_024 * 1_024 * 1_024,
+        maximumEntryByteCount: Int64 = 512 * 1_024 * 1_024
+    ) throws {
+        guard maximumArchiveByteCount > 0, maximumEntryByteCount > 0 else {
+            throw AppError.file(.invalidFormat)
+        }
         do {
+            let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            guard values.isRegularFile == true,
+                  Int64(values.fileSize ?? 0) <= maximumArchiveByteCount else {
+                throw AppError.file(.invalidFormat)
+            }
             let data = try Data(contentsOf: url, options: [.mappedIfSafe])
             archiveData = data
             records = try Self.parseCentralDirectory(in: data)
@@ -181,7 +197,7 @@ public actor ZIPArchiveContainer: ArchiveContainerReading {
             throw AppError.file(.notFound)
         }
         guard record.flags & 0x1 == 0 else {
-            throw AppError.unsupported(.archiveFormat)
+            throw AppError.file(.encryptedArchive)
         }
         guard record.entry.uncompressedByteCount <= maximumEntryByteCount else {
             throw AppError.file(.invalidFormat)
@@ -295,6 +311,9 @@ public actor ZIPArchiveContainer: ArchiveContainerReading {
                 )
             }
             cursor = next
+        }
+        guard Set(records.map(\.entry.path)).count == records.count else {
+            throw AppError.file(.invalidFormat)
         }
         return records
     }

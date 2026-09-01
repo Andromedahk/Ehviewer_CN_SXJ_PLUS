@@ -3,6 +3,7 @@ import Domain
 import DownloadCore
 import EHNetworking
 import Features
+import Foundation
 import ReaderCore
 import Storage
 
@@ -22,9 +23,12 @@ final class AppContainer {
     let reader: ReaderPipeline
     let readerPageStore: DiskReaderPageStore
     let readerProgressStore: DiskReaderProgressStore
+    let localGalleries: any LocalGalleryLibrary
     let downloads: DownloadCoordinator
+    let localTags: LocalGalleryTagService
     let remoteFiles: RemoteFileDownloadService
     let storage: StorageCoordinator
+    let storageMigration: StorageMigrationCoordinator
     let features: FeatureRuntime
 
     init(logger: any AppLogger) throws {
@@ -40,6 +44,11 @@ final class AppContainer {
         let secureStorage = KeychainStore()
         self.settings = settings
         self.cookieStore = cookieStore
+        storage = StorageCoordinator(
+            logger: logger,
+            settings: settings,
+            secureStorage: secureStorage
+        )
         networking = EhAPIClient(cookieStore: cookieStore, logger: logger)
         galleryLists = EHGalleryListRepository(client: networking)
         galleryDetails = EHGalleryDetailRepository(client: networking)
@@ -59,19 +68,76 @@ final class AppContainer {
         let readerProgressStore = try DiskReaderProgressStore(rootURL: readerDirectories.progress)
         self.readerPageStore = readerPageStore
         self.readerProgressStore = readerProgressStore
+        let readerPageNetwork = EHReaderPageNetwork(client: networking)
+        let applicationSupportRoot = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let downloadRoot = applicationSupportRoot
+            .appendingPathComponent("EhViewer", isDirectory: true)
+            .appendingPathComponent("Downloads", isDirectory: true)
+        localTags = try LocalGalleryTagService(
+            logger: logger,
+            repository: dataStore,
+            downloadRepository: dataStore,
+            metadataRepository: EHGalleryTagMetadataRepository(client: networking),
+            rootURL: downloadRoot,
+            scheduleBackgroundWork: BackgroundDownloadTasks.scheduleLocalTags
+        )
+        downloads = DownloadCoordinator(
+            logger: logger,
+            pageNetwork: readerPageNetwork,
+            repository: dataStore,
+            maintenanceRepository: dataStore,
+            galleryDetailRepository: galleryDetails,
+            readerPageStore: readerPageStore,
+            tagSynchronizer: localTags,
+            smbStorage: storage.smb,
+            rootURL: downloadRoot,
+            requestHeaders: { [cookieStore] url in
+                var headers = EHRequestHeaders.defaults
+                if let cookie = cookieStore.requestHeader(for: url) {
+                    headers["Cookie"] = cookie
+                }
+                return headers
+            },
+            scheduleBackgroundWork: BackgroundDownloadTasks.schedule
+        )
+        storageMigration = StorageMigrationCoordinator(
+            repository: dataStore,
+            synchronizer: downloads,
+            smbStorage: storage.smb,
+            localDownloadRoot: downloadRoot
+        )
         reader = ReaderPipeline(
             logger: logger,
-            pageNetwork: EHReaderPageNetwork(client: networking),
+            pageNetwork: readerPageNetwork,
             pageStore: readerPageStore,
-            progressStore: readerProgressStore
+            progressStore: readerProgressStore,
+            downloadSynchronizer: downloads
         )
-        downloads = DownloadCoordinator(logger: logger)
+        let localProgressStore = try DiskReaderProgressStore(
+            rootURL: readerDirectories.progress.appendingPathComponent("Local", isDirectory: true)
+        )
+        let documentsRoot = try FileManager.default.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let managedLocalStorage = try ManagedLocalGalleryStorage(
+            rootURL: documentsRoot
+                .appendingPathComponent("EhViewer Downloads", isDirectory: true)
+                .appendingPathComponent("Imported Archives", isDirectory: true)
+        )
+        localGalleries = LocalGalleryLibraryAdapter(
+            storage: managedLocalStorage,
+            readerPipeline: reader,
+            progressStore: localProgressStore
+        )
         remoteFiles = RemoteFileDownloadService()
-        storage = StorageCoordinator(
-            logger: logger,
-            settings: settings,
-            secureStorage: secureStorage
-        )
         features = FeatureRuntime(downloadSink: downloads)
     }
 
@@ -111,7 +177,8 @@ final class AppContainer {
         let downloadConfiguration = appSettings.downloadConfiguration
         await reader.applyLoadingConfiguration(
             prefetchPageCount: downloadConfiguration.preloadPageCount,
-            prefersOriginalImage: downloadConfiguration.downloadsOriginalImage
+            prefersOriginalImage: downloadConfiguration.downloadsOriginalImage,
+            synchronizesDownloadsWhileReading: downloadConfiguration.synchronizesWhileReading
         )
         await downloads.apply(configuration: downloadConfiguration)
     }

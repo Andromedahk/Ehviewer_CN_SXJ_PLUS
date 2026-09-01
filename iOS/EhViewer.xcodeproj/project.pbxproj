@@ -15,6 +15,8 @@
 		1000000000000000000000A5 /* LaunchCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000006A /* LaunchCoordinator.swift */; };
 		1000000000000000000000A6 /* LaunchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000006B /* LaunchView.swift */; };
 		1000000000000000000000A7 /* DeepLinkRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000006C /* DeepLinkRouter.swift */; };
+		1000000000000000000000A9 /* LocalGalleryLibraryAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000006E /* LocalGalleryLibraryAdapter.swift */; };
+		1000000000000000000000AA /* BackgroundDownloadTasks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000073 /* BackgroundDownloadTasks.swift */; };
 		1000000000000000000000A8 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000006F /* ShareViewController.swift */; };
 		1000000000000000000000B0 /* Domain in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000080 /* Domain */; };
 		1000000000000000000000B1 /* Database in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000081 /* Database */; };
@@ -44,7 +46,9 @@
 		10000000000000000000006B /* LaunchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchView.swift; sourceTree = "<group>"; };
 		10000000000000000000006C /* DeepLinkRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLinkRouter.swift; sourceTree = "<group>"; };
 		10000000000000000000006D /* EhViewer.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EhViewer.entitlements; sourceTree = "<group>"; };
+		10000000000000000000006E /* LocalGalleryLibraryAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalGalleryLibraryAdapter.swift; sourceTree = "<group>"; };
 		10000000000000000000006F /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		100000000000000000000073 /* BackgroundDownloadTasks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundDownloadTasks.swift; sourceTree = "<group>"; };
 		100000000000000000000070 /* ShareExtension Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		100000000000000000000072 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -86,6 +90,8 @@
 			children = (
 				100000000000000000000060 /* AppShellApp.swift */,
 				100000000000000000000061 /* CompositionRoot.swift */,
+				10000000000000000000006E /* LocalGalleryLibraryAdapter.swift */,
+				100000000000000000000073 /* BackgroundDownloadTasks.swift */,
 				100000000000000000000062 /* OSLogLogger.swift */,
 				100000000000000000000063 /* RootView.swift */,
 				10000000000000000000006A /* LaunchCoordinator.swift */,
@@ -301,6 +307,8 @@
 				1000000000000000000000A5 /* LaunchCoordinator.swift in Sources */,
 				1000000000000000000000A6 /* LaunchView.swift in Sources */,
 				1000000000000000000000A7 /* DeepLinkRouter.swift in Sources */,
+				1000000000000000000000A9 /* LocalGalleryLibraryAdapter.swift in Sources */,
+				1000000000000000000000AA /* BackgroundDownloadTasks.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

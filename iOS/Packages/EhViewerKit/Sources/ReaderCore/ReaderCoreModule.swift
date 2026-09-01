@@ -18,13 +18,14 @@ public struct ReaderConfiguration: Sendable, Equatable {
     public let usesVolumeKeys: Bool
     public let reversesControls: Bool
     public let fullscreen: Bool
+    public let usesCustomBrightness: Bool
     public let brightness: Double
 
     public init(
         rotation: String = "system",
         direction: String = "rightToLeft",
         scaling: String = "smart",
-        startPosition: String = "remember",
+        startPosition: String = "topRight",
         autoPageWaitSeconds: Int = 0,
         keepScreenOn: Bool = true,
         showsClock: Bool = false,
@@ -34,6 +35,7 @@ public struct ReaderConfiguration: Sendable, Equatable {
         usesVolumeKeys: Bool = false,
         reversesControls: Bool = false,
         fullscreen: Bool = false,
+        usesCustomBrightness: Bool = false,
         brightness: Double = 0.5
     ) {
         self.rotation = rotation
@@ -49,6 +51,7 @@ public struct ReaderConfiguration: Sendable, Equatable {
         self.usesVolumeKeys = usesVolumeKeys
         self.reversesControls = reversesControls
         self.fullscreen = fullscreen
+        self.usesCustomBrightness = usesCustomBrightness
         self.brightness = min(max(0, brightness), 1)
     }
 }
@@ -61,17 +64,20 @@ public actor ReaderPipeline {
     private let pageNetwork: (any ReaderPageNetwork)?
     private let pageStore: (any ReaderPageStore)?
     private let progressStore: (any ReaderProgressStore)?
+    private let downloadSynchronizer: (any ReaderDownloadSynchronizing)?
 
     public init(
         logger: any AppLogger = NoopLogger(),
         pageNetwork: (any ReaderPageNetwork)? = nil,
         pageStore: (any ReaderPageStore)? = nil,
-        progressStore: (any ReaderProgressStore)? = nil
+        progressStore: (any ReaderProgressStore)? = nil,
+        downloadSynchronizer: (any ReaderDownloadSynchronizing)? = nil
     ) {
         self.logger = logger
         self.pageNetwork = pageNetwork
         self.pageStore = pageStore
         self.progressStore = progressStore
+        self.downloadSynchronizer = downloadSynchronizer
     }
 
     public func prepare() {
@@ -92,29 +98,34 @@ public actor ReaderPipeline {
 
     public func applyLoadingConfiguration(
         prefetchPageCount: Int,
-        prefersOriginalImage: Bool
+        prefersOriginalImage: Bool,
+        synchronizesDownloadsWhileReading: Bool = false
     ) {
         sessionConfiguration = ReaderSessionConfiguration(
             prefetchPageCount: prefetchPageCount,
-            prefersOriginalImage: prefersOriginalImage
+            prefersOriginalImage: prefersOriginalImage,
+            synchronizesDownloadsWhileReading: synchronizesDownloadsWhileReading
         )
     }
 
     public func makeSession(
         for gallery: Gallery,
+        pageNetwork pageNetworkOverride: (any ReaderPageNetwork)? = nil,
         pageStore pageStoreOverride: (any ReaderPageStore)? = nil,
-        progressStore progressStoreOverride: (any ReaderProgressStore)? = nil
+        progressStore progressStoreOverride: (any ReaderProgressStore)? = nil,
+        allowsDownloadSynchronization: Bool = true
     ) throws -> ReaderSession {
-        guard let pageNetwork,
+        guard let effectivePageNetwork = pageNetworkOverride ?? pageNetwork,
               let effectiveProgressStore = progressStoreOverride ?? progressStore,
               let effectivePageStore = pageStoreOverride ?? pageStore else {
             throw AppError.unsupported(.remoteStorage)
         }
         return ReaderSession(
             gallery: gallery,
-            network: pageNetwork,
+            network: effectivePageNetwork,
             pageStore: effectivePageStore,
             progressStore: effectiveProgressStore,
+            downloadSynchronizer: allowsDownloadSynchronization ? downloadSynchronizer : nil,
             configuration: sessionConfiguration
         )
     }

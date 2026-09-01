@@ -152,6 +152,24 @@ public enum ErrorPresenter {
                 message: "请选择受支持的图库或归档文件。",
                 systemImage: "doc.badge.gearshape"
             )
+        case .file(.corrupt):
+            ErrorPresentation(
+                title: "文件已损坏",
+                message: "归档结构或图片数据不完整，请重新获取文件后再试。",
+                systemImage: "archivebox.badge.exclamationmark"
+            )
+        case .file(.emptyArchive):
+            ErrorPresentation(
+                title: "没有可阅读的图片",
+                message: "所选目录或归档中没有受支持的图片文件。",
+                systemImage: "photo.stack"
+            )
+        case .file(.encryptedArchive):
+            ErrorPresentation(
+                title: "归档已加密",
+                message: "当前不能读取需要密码的归档，请先解密后重新导入。",
+                systemImage: "archivebox.fill"
+            )
         case .file(.conflict):
             ErrorPresentation(
                 title: "文件已存在",

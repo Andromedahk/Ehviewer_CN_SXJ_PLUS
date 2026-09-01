@@ -21,7 +21,6 @@ public final class ReaderViewModel: ObservableObject {
 
     private let session: ReaderSession
     private let explicitInitialPage: Int?
-    private let startsFromFirstPage: Bool
     private let progressSink: (@Sendable (Int) async -> Void)?
     private var observationTask: Task<Void, Never>?
     private var progressTask: Task<Void, Never>?
@@ -30,13 +29,12 @@ public final class ReaderViewModel: ObservableObject {
 
     public init(
         session: ReaderSession,
-        configuration: ReaderConfiguration,
+        configuration _: ReaderConfiguration,
         initialPage: Int?,
         progressSink: (@Sendable (Int) async -> Void)? = nil
     ) {
         self.session = session
         explicitInitialPage = initialPage
-        startsFromFirstPage = configuration.startPosition == "first"
         self.progressSink = progressSink
     }
 
@@ -60,7 +58,9 @@ public final class ReaderViewModel: ObservableObject {
                 }
             }
 
-            let proposed = explicitInitialPage ?? (startsFromFirstPage ? 0 : started.currentPage)
+            // `startPosition` is the visual anchor inside a zoomed page. Gallery page restoration
+            // always comes from the explicit preview route or ReaderSession progress.
+            let proposed = explicitInitialPage ?? started.currentPage
             let page = ReaderViewportPolicy.clampedPage(proposed, pageCount: started.pageCount)
             visiblePage = page
             jumpRequest = ReaderJumpRequest(page: page, revision: jumpRequest.revision + 1)

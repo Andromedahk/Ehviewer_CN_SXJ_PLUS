@@ -10,6 +10,7 @@ final class FeaturesTests: XCTestCase {
         XCTAssertTrue(FeaturesModule.implementedShellAreas.contains("MainNavigation"))
         XCTAssertTrue(FeaturesModule.implementedShellAreas.contains("SettingsForms"))
         XCTAssertTrue(FeaturesModule.implementedShellAreas.contains("UIKitReader"))
+        XCTAssertTrue(FeaturesModule.implementedShellAreas.contains("ReaderSystemControls"))
     }
 
     func testReaderViewportPolicyCoversScalingContinuousDirectionsAndJumpBounds() {
@@ -42,6 +43,13 @@ final class FeaturesTests: XCTestCase {
         )
         XCTAssertEqual(ReaderViewportPolicy.clampedPage(-10, pageCount: 12), 0)
         XCTAssertEqual(ReaderViewportPolicy.clampedPage(99, pageCount: 12), 11)
+        XCTAssertEqual(ReaderUIStartPosition(configurationValue: "bottomLeft"), .bottomLeft)
+        XCTAssertEqual(ReaderUIStartPosition(configurationValue: "invalid"), .topRight)
+        XCTAssertEqual(ReaderUIStartPosition.bottomRight.horizontalAlignment, 1)
+        XCTAssertEqual(ReaderUIStartPosition.bottomRight.verticalAlignment, 1)
+        XCTAssertEqual(ReaderHUDFormatter.batteryPercentage(level: 0.756), 76)
+        XCTAssertNil(ReaderHUDFormatter.batteryPercentage(level: -1))
+        XCTAssertEqual(ReaderHUDFormatter.pageText(page: 99, pageCount: 12), "12 / 12")
     }
 
     func testThemeOptionsIncludeSystemDarkAndPureBlackModes() {

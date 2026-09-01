@@ -51,6 +51,46 @@ public enum ReaderUIScaling: String, CaseIterable, Codable, Hashable, Sendable {
     }
 }
 
+public enum ReaderUIStartPosition: String, CaseIterable, Codable, Hashable, Sendable {
+    case topLeft
+    case topRight
+    case bottomLeft
+    case bottomRight
+    case center
+
+    public init(configurationValue: String) {
+        self = ReaderUIStartPosition(rawValue: configurationValue) ?? .topRight
+    }
+
+    public var horizontalAlignment: CGFloat {
+        switch self {
+        case .topLeft, .bottomLeft: 0
+        case .topRight, .bottomRight: 1
+        case .center: 0.5
+        }
+    }
+
+    public var verticalAlignment: CGFloat {
+        switch self {
+        case .topLeft, .topRight: 0
+        case .bottomLeft, .bottomRight: 1
+        case .center: 0.5
+        }
+    }
+}
+
+public enum ReaderHUDFormatter {
+    public static func batteryPercentage(level: Float) -> Int? {
+        guard level.isFinite, level >= 0 else { return nil }
+        return min(100, max(0, Int((level * 100).rounded())))
+    }
+
+    public static func pageText(page: Int, pageCount: Int) -> String {
+        let clamped = ReaderViewportPolicy.clampedPage(page, pageCount: pageCount)
+        return "\(pageCount > 0 ? clamped + 1 : 0) / \(max(0, pageCount))"
+    }
+}
+
 public enum ReaderViewportPolicy {
     public static func displaySize(
         imageSize: CGSize,

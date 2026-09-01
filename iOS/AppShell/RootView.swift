@@ -52,6 +52,7 @@ struct RootView: View {
             await appSettings.restore()
             _ = await container.applyNetworkSettings(from: appSettings)
             await container.applyFeatureSettings(from: appSettings)
+            await container.storageMigration.restoreAfterLaunch()
             let restoredAuthentication = await launchCoordinator.start {
                 await container.restoreAuthentication()
             }
@@ -85,12 +86,19 @@ struct RootView: View {
             galleryServerRepository: container.galleryServer,
             libraryRepository: container.dataStore,
             downloadRepository: container.dataStore,
+            downloadController: container.downloads,
+            downloadMaintenance: container.downloads,
+            localTagRepository: container.dataStore,
+            localTagMaintenance: container.localTags,
             remoteFileDownloader: container.remoteFiles,
             readerPipeline: container.reader,
+            localGalleryLibrary: container.localGalleries,
             settings: container.settings,
             searchRepository: container.dataStore,
             themeStore: themeStore,
             appSettings: appSettings,
+            smbStorage: container.storage.smb,
+            storageMigration: container.storageMigration,
             networking: container.networking,
             pendingExternalRoute: $pendingExternalRoute,
             onSignOut: signOut,

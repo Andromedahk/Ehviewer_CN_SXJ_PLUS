@@ -92,6 +92,9 @@ enum DatabaseMigrator {
                 to: "DOWNLOAD_DIRNAME",
                 in: database
             )
+        case 9:
+            try addColumn("SIMPLE_TAGS", definition: "TEXT", to: "DOWNLOADS", in: database)
+            try createLocalTagTables(in: database)
         default:
             throw DatabaseError.unsupportedSchema(found: version, supported: currentVersion)
         }
@@ -125,6 +128,7 @@ enum DatabaseMigrator {
             in: database
         )
         try addColumn("ARCHIVE_URI", definition: "TEXT", to: "DOWNLOADS", in: database)
+        try addColumn("SIMPLE_TAGS", definition: "TEXT", to: "DOWNLOADS", in: database)
         try addColumn(
             "STORAGE_TYPE",
             definition: "TEXT DEFAULT 'local'",
@@ -137,6 +141,7 @@ enum DatabaseMigrator {
             to: "DOWNLOAD_DIRNAME",
             in: database
         )
+        try createLocalTagTables(in: database)
     }
 
     private static func createVersionOneTables(in database: SQLiteConnection) throws {
@@ -338,6 +343,53 @@ enum DatabaseMigrator {
         )
     }
 
+    private static func createLocalTagTables(in database: SQLiteConnection) throws {
+        try database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS LOCAL_TAG (
+                GID INTEGER NOT NULL,
+                QUALIFIED TEXT NOT NULL,
+                NAMESPACE TEXT NOT NULL,
+                VALUE TEXT NOT NULL,
+                PRIMARY KEY (GID, QUALIFIED)
+            ) WITHOUT ROWID
+            """
+        )
+        try database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS LOCAL_TAG_SEARCH (
+                GID INTEGER PRIMARY KEY NOT NULL,
+                SEARCH_TEXT TEXT NOT NULL
+            )
+            """
+        )
+        try database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS LOCAL_TAG_UPDATE_TASK (
+                ID INTEGER PRIMARY KEY NOT NULL,
+                MODE INTEGER NOT NULL,
+                STATE INTEGER NOT NULL,
+                TOTAL INTEGER NOT NULL DEFAULT 0,
+                COMPLETED INTEGER NOT NULL DEFAULT 0,
+                STATUS_TAGGED INTEGER NOT NULL DEFAULT 0,
+                NEXT_POSITION INTEGER NOT NULL DEFAULT 0,
+                CURRENT_GID INTEGER,
+                ERROR TEXT,
+                UPDATED_AT INTEGER NOT NULL
+            )
+            """
+        )
+        try database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS LOCAL_TAG_UPDATE_ITEM (
+                POSITION INTEGER PRIMARY KEY NOT NULL,
+                GID INTEGER NOT NULL,
+                TOKEN TEXT
+            )
+            """
+        )
+    }
+
     private static func addColumn(
         _ column: String,
         definition: String,
@@ -360,7 +412,9 @@ enum DatabaseMigrator {
             "CREATE INDEX IF NOT EXISTS IDX_LOCAL_FAVORITES_TITLE ON LOCAL_FAVORITES (TITLE)",
             "CREATE INDEX IF NOT EXISTS IDX_BOOKMARKS_TIME ON BOOKMARKS (TIME DESC)",
             "CREATE INDEX IF NOT EXISTS IDX_FILTER_MODE_ENABLE ON FILTER (MODE, ENABLE)",
-            "CREATE INDEX IF NOT EXISTS IDX_Black_List_BADGAYNAME ON Black_List (BADGAYNAME)"
+            "CREATE INDEX IF NOT EXISTS IDX_Black_List_BADGAYNAME ON Black_List (BADGAYNAME)",
+            "CREATE INDEX IF NOT EXISTS IDX_LOCAL_TAG_QUALIFIED ON LOCAL_TAG (QUALIFIED, GID)",
+            "CREATE INDEX IF NOT EXISTS IDX_LOCAL_TAG_VALUE ON LOCAL_TAG (VALUE, GID)"
         ]
         for statement in statements {
             try database.execute(statement)

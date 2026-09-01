@@ -227,6 +227,25 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(metadataData, Data(#"{"gid":1}"#.utf8))
     }
 
+    func testZIPArchiveRejectsEntryWhosePayloadNoLongerMatchesCRC() async throws {
+        let root = try makeTemporaryDirectory()
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        var damaged = makeZIPFixture()
+        let payload = Data("page-ten".utf8)
+        let range = try XCTUnwrap(damaged.range(of: payload))
+        damaged[range.lowerBound] ^= 0x01
+        let archiveURL = root.appendingPathComponent("damaged.cbz")
+        try damaged.write(to: archiveURL)
+        let container = try ZIPArchiveContainer(url: archiveURL)
+
+        do {
+            _ = try await container.readEntry(at: "originals/10.jpg")
+            XCTFail("Expected CRC failure")
+        } catch let error as AppError {
+            XCTAssertEqual(error, .file(.invalidFormat))
+        }
+    }
+
     func testDiskReaderStoresPagesAndAndroidCompatibleProgressSeparately() async throws {
         let root = try makeTemporaryDirectory()
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
@@ -316,6 +335,93 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(staged, progress)
     }
 
+    func testManagedLocalDirectoryUsesNaturalPageOrderAndIgnoresReservedResources() async throws {
+        let root = try makeTemporaryDirectory()
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let comic = root.appendingPathComponent("Comic", isDirectory: true)
+        let nested = comic.appendingPathComponent("chapter", isDirectory: true)
+        let thumbnails = comic.appendingPathComponent("thumbnails", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: thumbnails, withIntermediateDirectories: true)
+        try jpegData(marker: 10).write(to: nested.appendingPathComponent("10.jpg"))
+        try jpegData(marker: 2).write(to: nested.appendingPathComponent("2.jpg"))
+        try jpegData(marker: 1).write(to: thumbnails.appendingPathComponent("1.jpg"))
+        try Data("ignore".utf8).write(to: comic.appendingPathComponent("notes.txt"))
+
+        let storage = try ManagedLocalGalleryStorage(rootURL: root)
+        let documents = await storage.documents()
+        let document = try XCTUnwrap(documents.first)
+        let bridge = try await storage.makePageBridge(for: document, validatesFirstPage: true)
+        let first = try await bridge.readPage(at: 0)
+        let second = try await bridge.readPage(at: 1)
+
+        XCTAssertEqual(document.format, .directory)
+        XCTAssertEqual(bridge.pageCount, 2)
+        XCTAssertEqual(first.data, jpegData(marker: 2))
+        XCTAssertEqual(second.data, jpegData(marker: 10))
+    }
+
+    func testManagedImportCopiesDirectoryUniquelyAndRejectsCorruptArchiveWithoutResidue() async throws {
+        let workspace = try makeTemporaryDirectory()
+        addTeardownBlock { try? FileManager.default.removeItem(at: workspace) }
+        let managed = workspace.appendingPathComponent("managed", isDirectory: true)
+        let source = workspace.appendingPathComponent("source", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try jpegData(marker: 1).write(to: source.appendingPathComponent("1.jpg"))
+        let storage = try ManagedLocalGalleryStorage(rootURL: managed)
+
+        let first = try await storage.importDocument(from: source)
+        let second = try await storage.importDocument(from: source)
+        XCTAssertEqual(first.fileName, "source")
+        XCTAssertEqual(second.fileName, "source 2")
+        let importedNames = await storage.documents().map(\.fileName)
+        XCTAssertEqual(importedNames, ["source", "source 2"])
+
+        let corrupt = workspace.appendingPathComponent("broken.cbz")
+        try Data("not a zip".utf8).write(to: corrupt)
+        do {
+            _ = try await storage.importDocument(from: corrupt)
+            XCTFail("Expected corrupt archive rejection")
+        } catch let error as AppError {
+            XCTAssertEqual(error, .file(.corrupt))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: managed.appendingPathComponent("broken.cbz").path
+        ))
+    }
+
+    func testLibArchiveBackendReadsRARAndSevenZipPayloads() async throws {
+        let root = try makeTemporaryDirectory()
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        // Small RAR4 fixture from libarchive's public test suite (covered by its COPYING notice).
+        let rarBase64 = "UmFyIRoHAM+QcwAADQAAAAAAAACEUnQgkDIAFAAAABQAAAADQqLIvrd22j4UMAgApIEAAHRlc3QudHh0gAi3dto+t3baPnRlc3QgdGV4dCBkb2N1bWVudA0KnS90IJAyAAgAAAAIAAAAA3tEybbRTNg+FDAIAP+hAAB0ZXN0bGlua8AI0UzYPlBf2j50ZXN0LnR4dM3gdCCQOgAUAAAAFAAAAANCosi+Y3faPhQwEACkgQAAdGVzdGRpclx0ZXN0LnR4dMDMY3faPmN32j50ZXN0IHRleHQgZG9jdW1lbnQNCqHIdOCQMQAAAAAAAAAAAAMAAAAAY3faPhQwBwDtQQAAdGVzdGRpcsDMY3faPmR32j7m53TgkDYAAAAAAAAAAAADAAAAAJ2r1T4UMAwA7UEAAHRlc3RlbXB0eWRpcoDMnavVPsVd2j7EPXsAQAcA"
+        let rarURL = root.appendingPathComponent("sample.rar")
+        try XCTUnwrap(Data(base64Encoded: rarBase64)).write(to: rarURL)
+        let rar = try LibArchiveContainer(url: rarURL)
+        let rarEntries = await rar.entries()
+        let rarPayload = try await rar.readEntry(at: "test.txt")
+        XCTAssertTrue(rarEntries.contains { $0.path == "test.txt" })
+        XCTAssertEqual(rarPayload, Data("test text document\r\n".utf8))
+
+        let source = root.appendingPathComponent("seven-source", isDirectory: true)
+        let sevenURL = root.appendingPathComponent("sample.7z")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try jpegData(marker: 7).write(to: source.appendingPathComponent("7.jpg"))
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/bsdtar")
+        process.arguments = ["-cf", sevenURL.path, "--format=7zip", "-C", source.path, "."]
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+
+        let seven = try SevenZipArchiveContainer(url: sevenURL)
+        let sevenEntries = await seven.entries()
+        let imagePath = try XCTUnwrap(sevenEntries.first { $0.path.hasSuffix("7.jpg") }?.path)
+        let sevenPayload = try await seven.readEntry(at: imagePath)
+        XCTAssertEqual(sevenPayload, jpegData(marker: 7))
+    }
+
     private func makeTemporaryDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("EhViewerStorageTests-\(UUID().uuidString)", isDirectory: true)
@@ -327,6 +433,10 @@ final class StorageTests: XCTestCase {
         try FileManager.default.createDirectory(at: roots.originals, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: roots.thumbnails, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: roots.metadata, withIntermediateDirectories: true)
+    }
+
+    private func jpegData(marker: UInt8) -> Data {
+        Data([0xFF, 0xD8, 0xFF, marker, 0xFF, 0xD9])
     }
 
     private func makeZIPFixture() -> Data {

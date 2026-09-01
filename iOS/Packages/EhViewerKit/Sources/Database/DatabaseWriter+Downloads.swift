@@ -7,7 +7,7 @@ public extension DatabaseWriter {
     func download(gid: Int64) throws -> DownloadInfo? {
         try connection.query(
             """
-            SELECT \(DatabaseMappings.galleryColumns), STATE, LEGACY, TIME, LABEL, ARCHIVE_URI
+            SELECT \(DatabaseMappings.galleryColumns), SIMPLE_TAGS, STATE, LEGACY, TIME, LABEL, ARCHIVE_URI
             FROM DOWNLOADS WHERE GID = ? LIMIT 1
             """,
             bindings: [.integer(gid)]
@@ -28,7 +28,7 @@ public extension DatabaseWriter {
         let whereClause = predicates.isEmpty ? "" : " WHERE " + predicates.joined(separator: " AND ")
         let rows = try connection.query(
             """
-            SELECT \(DatabaseMappings.galleryColumns), STATE, LEGACY, TIME, LABEL, ARCHIVE_URI
+            SELECT \(DatabaseMappings.galleryColumns), SIMPLE_TAGS, STATE, LEGACY, TIME, LABEL, ARCHIVE_URI
             FROM DOWNLOADS\(whereClause) ORDER BY TIME DESC, GID DESC
             """,
             bindings: bindings
@@ -38,12 +38,19 @@ public extension DatabaseWriter {
 
     func upsertDownload(_ download: DownloadInfo) throws {
         let galleryValues = try DatabaseMappings.galleryValues(download.gallery)
+        let simpleTags = try download.simpleTags.map { tags -> String in
+            let data = try JSONEncoder().encode(tags)
+            guard let value = String(data: data, encoding: .utf8) else {
+                throw DatabaseError.invalidRecord("download tags are not valid UTF-8")
+            }
+            return value
+        }
         try connection.execute(
             """
             INSERT INTO DOWNLOADS (
                 GID, TOKEN, TITLE, TITLE_JPN, THUMB, CATEGORY, POSTED, UPLOADER, RATING,
-                SIMPLE_LANGUAGE, STATE, LEGACY, TIME, LABEL, ARCHIVE_URI
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                SIMPLE_LANGUAGE, SIMPLE_TAGS, STATE, LEGACY, TIME, LABEL, ARCHIVE_URI
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(GID) DO UPDATE SET
                 TOKEN = excluded.TOKEN,
                 TITLE = excluded.TITLE,
@@ -54,6 +61,7 @@ public extension DatabaseWriter {
                 UPLOADER = excluded.UPLOADER,
                 RATING = excluded.RATING,
                 SIMPLE_LANGUAGE = excluded.SIMPLE_LANGUAGE,
+                SIMPLE_TAGS = COALESCE(excluded.SIMPLE_TAGS, DOWNLOADS.SIMPLE_TAGS),
                 STATE = excluded.STATE,
                 LEGACY = excluded.LEGACY,
                 TIME = excluded.TIME,
@@ -61,6 +69,7 @@ public extension DatabaseWriter {
                 ARCHIVE_URI = excluded.ARCHIVE_URI
             """,
             bindings: galleryValues + [
+                simpleTags.sqliteValue,
                 .integer(Int64(download.state.rawValue)),
                 .integer(Int64(download.legacy)),
                 .integer(download.time),
@@ -101,6 +110,11 @@ public extension DatabaseWriter {
                     bindings: [.integer(gid)]
                 )
             }
+            try connection.execute("DELETE FROM LOCAL_TAG WHERE GID = ?", bindings: [.integer(gid)])
+            try connection.execute(
+                "DELETE FROM LOCAL_TAG_SEARCH WHERE GID = ?",
+                bindings: [.integer(gid)]
+            )
             try connection.execute("DELETE FROM DOWNLOADS WHERE GID = ?", bindings: [.integer(gid)])
             return connection.changes() > 0
         }
@@ -161,6 +175,27 @@ public extension DatabaseWriter {
                 profileID.sqliteValue
             ]
         )
+    }
+
+    func allDirectoryBindings() throws -> [DownloadDirectoryBinding] {
+        try connection.query(
+            """
+            SELECT GID, DIRNAME, STORAGE_TYPE, STORAGE_PROFILE_ID
+            FROM DOWNLOAD_DIRNAME ORDER BY GID ASC
+            """
+        ).map(Self.makeDirectoryBinding)
+    }
+
+    /// Restores the list row and its physical directory binding as one database transaction.
+    /// Repeating this after process interruption is safe because both writes are upserts.
+    func restoreDownload(
+        _ download: DownloadInfo,
+        directoryBinding: DownloadDirectoryBinding
+    ) throws {
+        try connection.transaction {
+            try upsertDownload(download)
+            try upsertDirectoryBinding(directoryBinding)
+        }
     }
 
     func bindDownloadDirectory(gid: Int64, directoryName: String) throws {
@@ -297,6 +332,10 @@ public extension DatabaseWriter {
 
     private static func makeDownload(_ row: SQLiteRow) -> DownloadInfo {
         var value = DownloadInfo(gallery: DatabaseMappings.gallery(from: row))
+        if let serialized = row["SIMPLE_TAGS"].string,
+           let data = serialized.data(using: .utf8) {
+            value.simpleTags = try? JSONDecoder().decode([String].self, from: data)
+        }
         value.state = DownloadState(rawValue: Int(row["STATE"].int64 ?? 0))
         value.legacy = Int(row["LEGACY"].int64 ?? 0)
         value.time = row["TIME"].int64 ?? 0

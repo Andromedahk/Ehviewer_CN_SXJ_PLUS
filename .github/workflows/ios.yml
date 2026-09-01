@@ -1,0 +1,33 @@
+name: iOS Skeleton
+
+on:
+  push:
+    paths:
+      - "iOS/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "iOS/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Package tests
+        run: swift test --package-path iOS/Packages/EhViewerKit
+
+      - name: Xcode tests
+        run: |
+          xcodebuild \
+            -project iOS/EhViewer.xcodeproj \
+            -scheme EhViewer \
+            -sdk iphonesimulator \
+            -destination 'platform=iOS Simulator,name=iPhone 15' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            test

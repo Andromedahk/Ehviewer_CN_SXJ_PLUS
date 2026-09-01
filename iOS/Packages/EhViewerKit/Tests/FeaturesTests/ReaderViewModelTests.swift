@@ -22,7 +22,7 @@ final class ReaderViewModelTests: XCTestCase {
         )
         let model = ReaderViewModel(
             session: session,
-            configuration: ReaderConfiguration(startPosition: "remember"),
+            configuration: ReaderConfiguration(startPosition: "topRight"),
             initialPage: 2,
             progressSink: { page in await recorder.append(page) }
         )
@@ -44,6 +44,32 @@ final class ReaderViewModelTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(2))
         }
         XCTAssertTrue(persisted)
+        XCTAssertEqual(model.visiblePage, 3)
+        await model.stop()
+    }
+
+    func testVisualStartPositionDoesNotOverrideRestoredGalleryPage() async throws {
+        var gallery = Gallery(gid: 43)
+        gallery.token = "0123456789"
+        gallery.pages = 4
+        var progress = SpiderInfo(gid: gallery.gid, token: gallery.token)
+        progress.pages = 4
+        progress.startPage = 3
+        let session = ReaderSession(
+            gallery: gallery,
+            network: ReaderUITestNetwork(pageCount: 4),
+            pageStore: ReaderUITestPageStore(),
+            progressStore: ReaderUITestProgressStore(stored: progress),
+            configuration: ReaderSessionConfiguration(prefetchPageCount: 0)
+        )
+        let model = ReaderViewModel(
+            session: session,
+            configuration: ReaderConfiguration(startPosition: "topLeft"),
+            initialPage: nil
+        )
+
+        await model.start()
+
         XCTAssertEqual(model.visiblePage, 3)
         await model.stop()
     }
@@ -125,6 +151,10 @@ private actor ReaderUITestPageStore: ReaderPageStore {
 
 private actor ReaderUITestProgressStore: ReaderProgressStore {
     private var stored: SpiderInfo?
+
+    init(stored: SpiderInfo? = nil) {
+        self.stored = stored
+    }
 
     func loadProgress(gallery: Gallery) -> SpiderInfo? {
         stored

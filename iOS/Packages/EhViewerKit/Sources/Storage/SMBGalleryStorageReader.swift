@@ -22,6 +22,17 @@ public protocol SMBResourceTransport: Sendable {
     func readFile(at relativePath: String, range: GalleryResourceReadRange?) async throws -> Data
 }
 
+/// Writable SMB surface used by connection tests, background commits and maintenance. Reads stay
+/// on the smaller `SMBResourceTransport` contract so File Provider remains a valid alternative.
+public protocol SMBMutableResourceTransport: SMBResourceTransport {
+    func itemExists(at relativePath: String) async throws -> Bool
+    func ensureDirectory(at relativePath: String) async throws
+    func removeItem(at relativePath: String) async throws
+    func moveItem(from sourcePath: String, to destinationPath: String) async throws
+    func writeFile(_ data: Data, at relativePath: String) async throws
+    func uploadFile(at localURL: URL, to relativePath: String) async throws
+}
+
 public struct SMBResourceRoots: Equatable, Sendable {
     public let originals: String
     public let thumbnails: String

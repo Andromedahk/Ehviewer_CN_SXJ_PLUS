@@ -5,8 +5,9 @@ import SwiftUI
 
 public struct ReaderView: View {
     private let gallery: Gallery
-    private let pipeline: ReaderPipeline
-    private let libraryRepository: any LibraryRepository
+    private let pipeline: ReaderPipeline?
+    private let providedSession: ReaderSession?
+    private let libraryRepository: (any LibraryRepository)?
     private let configuration: ReaderConfiguration
     private let initialPage: Int?
 
@@ -22,7 +23,22 @@ public struct ReaderView: View {
     ) {
         self.gallery = gallery
         self.pipeline = pipeline
+        providedSession = nil
         self.libraryRepository = libraryRepository
+        self.configuration = configuration
+        self.initialPage = initialPage
+    }
+
+    public init(
+        gallery: Gallery,
+        session: ReaderSession,
+        configuration: ReaderConfiguration,
+        initialPage: Int? = nil
+    ) {
+        self.gallery = gallery
+        pipeline = nil
+        providedSession = session
+        libraryRepository = nil
         self.configuration = configuration
         self.initialPage = initialPage
     }
@@ -55,7 +71,12 @@ public struct ReaderView: View {
 
     private func createSession() async {
         guard session == nil, error == nil else { return }
+        if let providedSession {
+            session = providedSession
+            return
+        }
         do {
+            guard let pipeline else { throw AppError.file(.notReadable) }
             session = try await pipeline.makeSession(for: gallery)
         } catch let appError as AppError {
             self.error = appError
@@ -67,36 +88,45 @@ public struct ReaderView: View {
 
 private struct ReaderSessionScreen: View {
     @StateObject private var model: ReaderViewModel
+    @StateObject private var systemStatus = ReaderSystemStatusModel()
     @State private var displayMode = ReaderDisplayMode.paged
     @State private var direction: ReaderUIDirection
     @State private var sliderPage = 0
+    @State private var controlsVisible: Bool
 
     private let configuration: ReaderConfiguration
 
     init(
         session: ReaderSession,
         gallery: Gallery,
-        libraryRepository: any LibraryRepository,
+        libraryRepository: (any LibraryRepository)?,
         configuration: ReaderConfiguration,
         initialPage: Int?
     ) {
         self.configuration = configuration
-        _model = StateObject(wrappedValue: ReaderViewModel(
-            session: session,
-            configuration: configuration,
-            initialPage: initialPage,
-            progressSink: { page in
+        let progressSink: (@Sendable (Int) async -> Void)?
+        if let repository = libraryRepository {
+            progressSink = { @Sendable page in
                 let timestamp = Int64((Date().timeIntervalSince1970 * 1_000).rounded())
-                try? await libraryRepository.upsertBookmark(BookmarkRecord(
+                try? await repository.upsertBookmark(BookmarkRecord(
                     gallery: gallery,
                     page: page,
                     time: timestamp
                 ))
             }
+        } else {
+            progressSink = nil
+        }
+        _model = StateObject(wrappedValue: ReaderViewModel(
+            session: session,
+            configuration: configuration,
+            initialPage: initialPage,
+            progressSink: progressSink
         ))
         _direction = State(initialValue: ReaderUIDirection(
             configurationValue: configuration.direction
         ))
+        _controlsVisible = State(initialValue: !configuration.fullscreen)
     }
 
     var body: some View {
@@ -108,13 +138,19 @@ private struct ReaderSessionScreen: View {
                     displayMode: displayMode,
                     direction: direction,
                     scaling: ReaderUIScaling(configurationValue: configuration.scaling),
+                    startPosition: ReaderUIStartPosition(
+                        configurationValue: configuration.startPosition
+                    ),
                     jumpRequest: model.jumpRequest,
                     configuration: configuration,
+                    controlsVisible: controlsVisible,
                     onRequestPage: model.requestPage,
                     onRetryPage: model.retryPage,
                     onCancelPage: model.cancelPage,
-                    onVisiblePageChanged: model.visiblePageChanged
+                    onVisiblePageChanged: model.visiblePageChanged,
+                    onToggleControls: toggleControls
                 )
+                .privacySensitive()
             } else if let error = model.error {
                 ErrorPlaceholderView(error: error)
                     .background(Color.black)
@@ -124,19 +160,13 @@ private struct ReaderSessionScreen: View {
                     .foregroundStyle(.white)
             }
 
-            if configuration.showsProgress, let snapshot = model.snapshot {
-                Text("\(model.visiblePage + 1) / \(snapshot.pageCount)")
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(.black.opacity(0.62), in: Capsule())
-                    .padding(.top, 8)
-                    .accessibilityLabel("第 \(model.visiblePage + 1) 页，共 \(snapshot.pageCount) 页")
+            if let snapshot = model.snapshot,
+               configuration.showsClock || configuration.showsBattery || configuration.showsProgress {
+                readerHUD(snapshot: snapshot)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let snapshot = model.snapshot, snapshot.pageCount > 0 {
+            if controlsVisible, let snapshot = model.snapshot, snapshot.pageCount > 0 {
                 jumpBar(pageCount: snapshot.pageCount)
             }
         }
@@ -159,14 +189,71 @@ private struct ReaderSessionScreen: View {
                 .accessibilityLabel("阅读布局")
             }
         }
+        .readerSystemChrome(
+            controlsVisible: controlsVisible,
+            fullscreen: configuration.fullscreen
+        )
         .onChange(of: model.visiblePage, initial: true) { _, page in
             sliderPage = page
         }
         .task {
+            systemStatus.start(monitorsBattery: configuration.showsBattery)
             await model.start()
         }
         .onDisappear {
+            systemStatus.stop()
             Task { await model.stop() }
+        }
+    }
+
+    private func readerHUD(snapshot: ReaderSessionSnapshot) -> some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            HStack(spacing: 12) {
+                if configuration.showsClock {
+                    Label {
+                        Text(context.date, style: .time)
+                            .monospacedDigit()
+                    } icon: {
+                        Image(systemName: "clock")
+                    }
+                    .accessibilityLabel("时间 \(context.date.formatted(date: .omitted, time: .shortened))")
+                }
+
+                if configuration.showsBattery {
+                    Label(
+                        systemStatus.percentage.map { "\($0)%" } ?? "--%",
+                        systemImage: systemStatus.systemImage
+                    )
+                    .monospacedDigit()
+                    .accessibilityLabel(systemStatus.percentage.map { "电量 \($0)%" } ?? "电量未知")
+                }
+
+                if configuration.showsProgress {
+                    Label(
+                        ReaderHUDFormatter.pageText(
+                            page: model.visiblePage,
+                            pageCount: snapshot.pageCount
+                        ),
+                        systemImage: "book.pages"
+                    )
+                    .monospacedDigit()
+                    .accessibilityLabel(
+                        "第 \(model.visiblePage + 1) 页，共 \(snapshot.pageCount) 页"
+                    )
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(.black.opacity(0.68), in: Capsule())
+            .padding(.top, 8)
+        }
+    }
+
+    private func toggleControls() {
+        withAnimation(.easeInOut(duration: 0.18)) {
+            controlsVisible.toggle()
         }
     }
 
@@ -211,5 +298,18 @@ private struct ReaderSessionScreen: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(.black.opacity(0.82))
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func readerSystemChrome(controlsVisible: Bool, fullscreen: Bool) -> some View {
+        #if os(iOS)
+        toolbar(controlsVisible ? .visible : .hidden, for: .navigationBar)
+            .statusBarHidden(fullscreen && !controlsVisible)
+            .persistentSystemOverlays(fullscreen && !controlsVisible ? .hidden : .automatic)
+        #else
+        self
+        #endif
     }
 }

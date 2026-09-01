@@ -3,7 +3,7 @@ import Foundation
 
 public enum DatabaseModule {
     public static let name = "Database"
-    public static let schemaVersion = 8
+    public static let schemaVersion = 9
 
     /// The production database lives with the rest of the app-managed library, outside Files.
     public static func applicationDatabaseURL(

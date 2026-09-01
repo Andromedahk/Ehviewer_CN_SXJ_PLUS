@@ -112,15 +112,19 @@ public enum ReaderScalingSetting: String, CaseIterable, Codable, Hashable, Senda
 }
 
 public enum ReaderStartPositionSetting: String, CaseIterable, Codable, Hashable, Sendable {
-    case first
-    case last
-    case remember
+    case topLeft
+    case topRight
+    case bottomLeft
+    case bottomRight
+    case center
 
     public var title: String {
         switch self {
-        case .first: "从第一页开始"
-        case .last: "从上次位置开始"
-        case .remember: "记住每个图库位置"
+        case .topLeft: "左上角"
+        case .topRight: "右上角"
+        case .bottomLeft: "左下角"
+        case .bottomRight: "右下角"
+        case .center: "中心"
         }
     }
 }
@@ -234,6 +238,7 @@ public enum AppSettingsKey {
     public static let readerUseVolumeKeys = "reader_use_volume_keys"
     public static let readerReverse = "reader_reverse"
     public static let readerFullscreen = "reader_fullscreen"
+    public static let readerCustomBrightness = "reader_custom_brightness"
     public static let readerBrightness = "reader_brightness"
 
     public static let downloadDirectory = "download_location"
@@ -281,7 +286,7 @@ public final class AppSettingsStore: ObservableObject {
     @Published public private(set) var readerRotation: ReaderRotationSetting = .system
     @Published public private(set) var readerDirection: ReaderDirectionSetting = .rightToLeft
     @Published public private(set) var readerScaling: ReaderScalingSetting = .smart
-    @Published public private(set) var readerStartPosition: ReaderStartPositionSetting = .remember
+    @Published public private(set) var readerStartPosition: ReaderStartPositionSetting = .topRight
     @Published public private(set) var readerWaitSeconds = 0
     @Published public private(set) var readerKeepScreenOn = true
     @Published public private(set) var readerShowClock = false
@@ -291,6 +296,7 @@ public final class AppSettingsStore: ObservableObject {
     @Published public private(set) var readerUseVolumeKeys = false
     @Published public private(set) var readerReverse = false
     @Published public private(set) var readerFullscreen = false
+    @Published public private(set) var readerCustomBrightness = false
     @Published public private(set) var readerBrightness = 0.5
 
     @Published public private(set) var downloadDirectory = "Downloads"
@@ -302,7 +308,7 @@ public final class AppSettingsStore: ObservableObject {
     @Published public private(set) var downloadOriginalImage = false
     @Published public private(set) var downloadTimeout: DownloadTimeoutSetting = .seconds30
     @Published public private(set) var downloadOrderAscending = true
-    @Published public private(set) var downloadSyncWhileReading = true
+    @Published public private(set) var downloadSyncWhileReading = false
 
     @Published public private(set) var networkTimeout: NetworkTimeoutSetting = .seconds30
     @Published public private(set) var networkMaximumConnections = 6
@@ -343,6 +349,7 @@ public final class AppSettingsStore: ObservableObject {
             usesVolumeKeys: readerUseVolumeKeys,
             reversesControls: readerReverse,
             fullscreen: readerFullscreen,
+            usesCustomBrightness: readerCustomBrightness,
             brightness: readerBrightness
         )
     }
@@ -411,8 +418,8 @@ public final class AppSettingsStore: ObservableObject {
         ) ?? "") ?? .smart
         readerStartPosition = ReaderStartPositionSetting(rawValue: await settings.string(
             forKey: AppSettingsKey.readerStartPosition,
-            defaultValue: ReaderStartPositionSetting.remember.rawValue
-        ) ?? "") ?? .remember
+            defaultValue: ReaderStartPositionSetting.topRight.rawValue
+        ) ?? "") ?? .topRight
         readerWaitSeconds = await settings.integer(
             forKey: AppSettingsKey.readerWaitSeconds,
             defaultValue: 0
@@ -447,6 +454,10 @@ public final class AppSettingsStore: ObservableObject {
         )
         readerFullscreen = await settings.bool(
             forKey: AppSettingsKey.readerFullscreen,
+            defaultValue: false
+        )
+        readerCustomBrightness = await settings.bool(
+            forKey: AppSettingsKey.readerCustomBrightness,
             defaultValue: false
         )
         readerBrightness = await settings.double(
@@ -492,7 +503,7 @@ public final class AppSettingsStore: ObservableObject {
         )
         downloadSyncWhileReading = await settings.bool(
             forKey: AppSettingsKey.downloadSyncWhileReading,
-            defaultValue: true
+            defaultValue: false
         )
 
         networkTimeout = NetworkTimeoutSetting(rawValue: await settings.integer(
@@ -657,6 +668,11 @@ public final class AppSettingsStore: ObservableObject {
     public func setReaderFullscreen(_ value: Bool) {
         readerFullscreen = value
         save(value, key: AppSettingsKey.readerFullscreen)
+    }
+
+    public func setReaderCustomBrightness(_ value: Bool) {
+        readerCustomBrightness = value
+        save(value, key: AppSettingsKey.readerCustomBrightness)
     }
 
     public func setReaderBrightness(_ value: Double) {
@@ -888,6 +904,7 @@ public final class AppSettingsStore: ObservableObject {
         await settings.set(readerUseVolumeKeys, forKey: AppSettingsKey.readerUseVolumeKeys)
         await settings.set(readerReverse, forKey: AppSettingsKey.readerReverse)
         await settings.set(readerFullscreen, forKey: AppSettingsKey.readerFullscreen)
+        await settings.set(readerCustomBrightness, forKey: AppSettingsKey.readerCustomBrightness)
         await settings.set(readerBrightness, forKey: AppSettingsKey.readerBrightness)
         await settings.set(downloadDirectory, forKey: AppSettingsKey.downloadDirectory)
         await settings.set(downloadSaveToPhotos, forKey: AppSettingsKey.downloadSaveToPhotos)

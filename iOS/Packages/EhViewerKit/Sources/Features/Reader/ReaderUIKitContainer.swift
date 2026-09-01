@@ -9,12 +9,15 @@ struct ReaderUIKitContainer: UIViewControllerRepresentable {
     let displayMode: ReaderDisplayMode
     let direction: ReaderUIDirection
     let scaling: ReaderUIScaling
+    let startPosition: ReaderUIStartPosition
     let jumpRequest: ReaderJumpRequest
     let configuration: ReaderConfiguration
+    let controlsVisible: Bool
     let onRequestPage: (Int) -> Void
     let onRetryPage: (Int) -> Void
     let onCancelPage: (Int) -> Void
     let onVisiblePageChanged: (Int) -> Void
+    let onToggleControls: () -> Void
 
     func makeUIViewController(context: Context) -> ReaderCollectionViewController {
         ReaderCollectionViewController(
@@ -22,7 +25,8 @@ struct ReaderUIKitContainer: UIViewControllerRepresentable {
             onRequestPage: onRequestPage,
             onRetryPage: onRetryPage,
             onCancelPage: onCancelPage,
-            onVisiblePageChanged: onVisiblePageChanged
+            onVisiblePageChanged: onVisiblePageChanged,
+            onToggleControls: onToggleControls
         )
     }
 
@@ -35,7 +39,9 @@ struct ReaderUIKitContainer: UIViewControllerRepresentable {
             displayMode: displayMode,
             direction: direction,
             scaling: scaling,
-            jumpRequest: jumpRequest
+            startPosition: startPosition,
+            jumpRequest: jumpRequest,
+            controlsVisible: controlsVisible
         )
     }
 }
@@ -49,30 +55,38 @@ final class ReaderCollectionViewController: UIViewController,
     private let onRetryPage: (Int) -> Void
     private let onCancelPage: (Int) -> Void
     private let onVisiblePageChanged: (Int) -> Void
+    private let onToggleControls: () -> Void
 
     private var collectionView: UICollectionView!
     private var snapshot: ReaderSessionSnapshot?
     private var displayMode = ReaderDisplayMode.paged
     private var direction = ReaderUIDirection.rightToLeft
     private var scaling = ReaderUIScaling.smart
+    private var startPosition = ReaderUIStartPosition.topRight
     private var jumpRequest = ReaderJumpRequest(page: 0, revision: -1)
     private var imageSizes: [Int: CGSize] = [:]
     private var reportedPage = 0
     private var lastViewportSize = CGSize.zero
     private var previousIdleTimerState: Bool?
+    private var previousBrightness: CGFloat?
+    private var controlsVisible = true
+    private var privacyShield: UIView?
+    private var observesApplicationLifecycle = false
 
     init(
         configuration: ReaderConfiguration,
         onRequestPage: @escaping (Int) -> Void,
         onRetryPage: @escaping (Int) -> Void,
         onCancelPage: @escaping (Int) -> Void,
-        onVisiblePageChanged: @escaping (Int) -> Void
+        onVisiblePageChanged: @escaping (Int) -> Void,
+        onToggleControls: @escaping () -> Void
     ) {
         self.configuration = configuration
         self.onRequestPage = onRequestPage
         self.onRetryPage = onRetryPage
         self.onCancelPage = onCancelPage
         self.onVisiblePageChanged = onVisiblePageChanged
+        self.onToggleControls = onToggleControls
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -111,25 +125,32 @@ final class ReaderCollectionViewController: UIViewController,
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if previousIdleTimerState == nil {
-            previousIdleTimerState = UIApplication.shared.isIdleTimerDisabled
-            UIApplication.shared.isIdleTimerDisabled = configuration.keepScreenOn
+        beginObservingApplicationLifecycle()
+        applyActiveSystemControls()
+        if UIApplication.shared.applicationState == .active {
+            hidePrivacyShield()
+        } else {
+            showPrivacyShield()
         }
         requestConfiguredOrientation()
         setNeedsStatusBarAppearanceUpdate()
+        setNeedsUpdateOfHomeIndicatorAutoHidden()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if let previousIdleTimerState {
-            UIApplication.shared.isIdleTimerDisabled = previousIdleTimerState
-            self.previousIdleTimerState = nil
-        }
+        endObservingApplicationLifecycle()
+        hidePrivacyShield()
+        restoreActiveSystemControls()
         restoreOrientationPolicy()
     }
 
     override var prefersStatusBarHidden: Bool {
-        configuration.fullscreen
+        configuration.fullscreen && !controlsVisible
+    }
+
+    override var prefersHomeIndicatorAutoHidden: Bool {
+        configuration.fullscreen && !controlsVisible
     }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
@@ -178,16 +199,27 @@ final class ReaderCollectionViewController: UIViewController,
         displayMode: ReaderDisplayMode,
         direction: ReaderUIDirection,
         scaling: ReaderUIScaling,
-        jumpRequest: ReaderJumpRequest
+        startPosition: ReaderUIStartPosition,
+        jumpRequest: ReaderJumpRequest,
+        controlsVisible: Bool
     ) {
         loadViewIfNeeded()
         let countChanged = self.snapshot?.pageCount != snapshot.pageCount
         let layoutChanged = self.displayMode != displayMode || self.direction != direction
         let scalingChanged = self.scaling != scaling
+        let startPositionChanged = self.startPosition != startPosition
+        let controlsChanged = self.controlsVisible != controlsVisible
         self.snapshot = snapshot
         self.displayMode = displayMode
         self.direction = direction
         self.scaling = scaling
+        self.startPosition = startPosition
+        self.controlsVisible = controlsVisible
+
+        if controlsChanged {
+            setNeedsStatusBarAppearanceUpdate()
+            setNeedsUpdateOfHomeIndicatorAutoHidden()
+        }
 
         if layoutChanged {
             collectionView.setCollectionViewLayout(makeLayout(), animated: false)
@@ -198,9 +230,9 @@ final class ReaderCollectionViewController: UIViewController,
         } else {
             configureVisibleCells()
         }
-        if scalingChanged {
+        if scalingChanged || startPositionChanged {
             for case let cell as ReaderPageCollectionCell in collectionView.visibleCells {
-                cell.applyScaling(scaling)
+                cell.applyDisplayPreferences(scaling: scaling, startPosition: startPosition)
             }
         }
         if jumpRequest.revision != self.jumpRequest.revision || layoutChanged {
@@ -285,6 +317,7 @@ final class ReaderCollectionViewController: UIViewController,
             page: index,
             state: snapshot.states[index],
             scaling: scaling,
+            startPosition: startPosition,
             continuous: displayMode == .continuous,
             onRetry: { [weak self] in self?.onRetryPage(index) },
             onCancel: { [weak self] in self?.onCancelPage(index) },
@@ -294,7 +327,8 @@ final class ReaderCollectionViewController: UIViewController,
                 if self.displayMode == .continuous {
                     self.collectionView.collectionViewLayout.invalidateLayout()
                 }
-            }
+            },
+            onToggleControls: onToggleControls
         )
     }
 
@@ -373,6 +407,118 @@ final class ReaderCollectionViewController: UIViewController,
             : .allButUpsideDown
         windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
     }
+
+    private func beginObservingApplicationLifecycle() {
+        guard !observesApplicationLifecycle else { return }
+        observesApplicationLifecycle = true
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(applicationWillResignActive),
+            name: UIApplication.willResignActiveNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(applicationDidBecomeActive),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+    }
+
+    private func endObservingApplicationLifecycle() {
+        guard observesApplicationLifecycle else { return }
+        observesApplicationLifecycle = false
+        NotificationCenter.default.removeObserver(
+            self,
+            name: UIApplication.willResignActiveNotification,
+            object: nil
+        )
+        NotificationCenter.default.removeObserver(
+            self,
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+    }
+
+    private func applyActiveSystemControls() {
+        if configuration.keepScreenOn, previousIdleTimerState == nil {
+            previousIdleTimerState = UIApplication.shared.isIdleTimerDisabled
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
+        if configuration.usesCustomBrightness, previousBrightness == nil {
+            previousBrightness = view.window?.screen.brightness ?? UIScreen.main.brightness
+            let brightness = CGFloat(configuration.brightness)
+            (view.window?.screen ?? UIScreen.main).brightness = brightness
+        }
+    }
+
+    private func restoreActiveSystemControls() {
+        if let previousIdleTimerState {
+            UIApplication.shared.isIdleTimerDisabled = previousIdleTimerState
+            self.previousIdleTimerState = nil
+        }
+        if let previousBrightness {
+            (view.window?.screen ?? UIScreen.main).brightness = previousBrightness
+            self.previousBrightness = nil
+        }
+    }
+
+    @objc private func applicationWillResignActive() {
+        // Install the cover at window level before iOS captures the app-switcher preview.
+        showPrivacyShield()
+        restoreActiveSystemControls()
+    }
+
+    @objc private func applicationDidBecomeActive() {
+        hidePrivacyShield()
+        applyActiveSystemControls()
+    }
+
+    private func showPrivacyShield() {
+        guard privacyShield == nil, let window = view.window else { return }
+        let shield = ReaderPrivacyShieldView(frame: window.bounds)
+        shield.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        window.addSubview(shield)
+        privacyShield = shield
+    }
+
+    private func hidePrivacyShield() {
+        privacyShield?.removeFromSuperview()
+        privacyShield = nil
+    }
+}
+
+@MainActor
+private final class ReaderPrivacyShieldView: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        accessibilityViewIsModal = true
+        accessibilityLabel = "阅读内容已隐藏"
+
+        let imageView = UIImageView(image: UIImage(systemName: "eye.slash.fill"))
+        imageView.tintColor = .white
+        imageView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 34)
+        let label = UILabel()
+        label.text = "阅读内容已隐藏"
+        label.textColor = .white
+        label.font = .preferredFont(forTextStyle: .headline)
+        let stack = UIStackView(arrangedSubviews: [imageView, label])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 14
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
 }
 
 @MainActor
@@ -388,6 +534,7 @@ private final class ReaderPageCollectionCell: UICollectionViewCell {
     private var decodeTask: Task<Void, Never>?
     private var contentMarker: String?
     private var scaling = ReaderUIScaling.smart
+    private var startPosition = ReaderUIStartPosition.topRight
     private var continuous = false
     private var action: (() -> Void)?
 
@@ -457,14 +604,22 @@ private final class ReaderPageCollectionCell: UICollectionViewCell {
         page: Int,
         state: ReaderPageState,
         scaling: ReaderUIScaling,
+        startPosition: ReaderUIStartPosition,
         continuous: Bool,
         onRetry: @escaping () -> Void,
         onCancel: @escaping () -> Void,
-        onImageSize: @escaping (CGSize) -> Void
+        onImageSize: @escaping (CGSize) -> Void,
+        onToggleControls: @escaping () -> Void
     ) {
         self.scaling = scaling
+        self.startPosition = startPosition
         self.continuous = continuous
-        zoomView.configure(scaling: scaling, continuous: continuous)
+        zoomView.configure(
+            scaling: scaling,
+            startPosition: startPosition,
+            continuous: continuous,
+            onToggleControls: onToggleControls
+        )
         accessibilityLabel = "第 \(page + 1) 页"
 
         switch state {
@@ -493,9 +648,17 @@ private final class ReaderPageCollectionCell: UICollectionViewCell {
         }
     }
 
-    func applyScaling(_ scaling: ReaderUIScaling) {
+    func applyDisplayPreferences(
+        scaling: ReaderUIScaling,
+        startPosition: ReaderUIStartPosition
+    ) {
         self.scaling = scaling
-        zoomView.configure(scaling: scaling, continuous: continuous)
+        self.startPosition = startPosition
+        zoomView.configure(
+            scaling: scaling,
+            startPosition: startPosition,
+            continuous: continuous
+        )
     }
 
     func viewportDidChange() {
@@ -609,7 +772,9 @@ private final class ReaderZoomScrollView: UIScrollView, UIScrollViewDelegate {
     private let imageView = UIImageView()
     private var imagePixelSize = CGSize.zero
     private var scaling = ReaderUIScaling.smart
+    private var startPosition = ReaderUIStartPosition.topRight
     private var continuous = false
+    private var onToggleControls: (() -> Void)?
     private var lastViewportSize = CGSize.zero
     private var isApplyingLayout = false
 
@@ -630,6 +795,10 @@ private final class ReaderZoomScrollView: UIScrollView, UIScrollViewDelegate {
 
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(didDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
+        let singleTap = UITapGestureRecognizer(target: self, action: #selector(didSingleTap))
+        singleTap.require(toFail: doubleTap)
+        singleTap.cancelsTouchesInView = false
+        addGestureRecognizer(singleTap)
         addGestureRecognizer(doubleTap)
     }
 
@@ -641,16 +810,25 @@ private final class ReaderZoomScrollView: UIScrollView, UIScrollViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.size != lastViewportSize else {
-            centerImage()
+            alignImageInViewport()
             return
         }
         viewportDidChange()
     }
 
-    func configure(scaling: ReaderUIScaling, continuous: Bool) {
-        let changed = self.scaling != scaling || self.continuous != continuous
+    func configure(
+        scaling: ReaderUIScaling,
+        startPosition: ReaderUIStartPosition,
+        continuous: Bool,
+        onToggleControls: (() -> Void)? = nil
+    ) {
+        let changed = self.scaling != scaling
+            || self.startPosition != startPosition
+            || self.continuous != continuous
         self.scaling = scaling
+        self.startPosition = startPosition
         self.continuous = continuous
+        if let onToggleControls { self.onToggleControls = onToggleControls }
         if changed { applyImageLayout(preservingZoom: false) }
     }
 
@@ -681,8 +859,12 @@ private final class ReaderZoomScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
-        centerImage()
+        alignImageInViewport()
         updatePanAvailability()
+    }
+
+    @objc private func didSingleTap() {
+        onToggleControls?()
     }
 
     @objc private func didDoubleTap(_ recognizer: UITapGestureRecognizer) {
@@ -724,14 +906,34 @@ private final class ReaderZoomScrollView: UIScrollView, UIScrollViewDelegate {
         imageView.frame = CGRect(origin: .zero, size: size)
         contentSize = size
         setZoomScale(min(maximumZoomScale, previousMultiplier), animated: false)
-        centerImage()
+        alignImageInViewport()
+        if !preservingZoom { applyInitialContentOffset() }
         updatePanAvailability()
     }
 
-    private func centerImage() {
-        let horizontal = max(0, (bounds.width - contentSize.width) / 2)
-        let vertical = max(0, (bounds.height - contentSize.height) / 2)
-        contentInset = UIEdgeInsets(top: vertical, left: horizontal, bottom: vertical, right: horizontal)
+    private func alignImageInViewport() {
+        let horizontalSpace = max(0, bounds.width - contentSize.width)
+        let verticalSpace = max(0, bounds.height - contentSize.height)
+        let left = horizontalSpace * startPosition.horizontalAlignment
+        let top = verticalSpace * startPosition.verticalAlignment
+        contentInset = UIEdgeInsets(
+            top: top,
+            left: left,
+            bottom: verticalSpace - top,
+            right: horizontalSpace - left
+        )
+    }
+
+    private func applyInitialContentOffset() {
+        let horizontalRange = max(0, contentSize.width - bounds.width)
+        let verticalRange = max(0, contentSize.height - bounds.height)
+        setContentOffset(
+            CGPoint(
+                x: horizontalRange * startPosition.horizontalAlignment,
+                y: verticalRange * startPosition.verticalAlignment
+            ),
+            animated: false
+        )
     }
 
     private func updatePanAvailability() {
@@ -753,12 +955,15 @@ struct ReaderUIKitContainer: View {
     let displayMode: ReaderDisplayMode
     let direction: ReaderUIDirection
     let scaling: ReaderUIScaling
+    let startPosition: ReaderUIStartPosition
     let jumpRequest: ReaderJumpRequest
     let configuration: ReaderConfiguration
+    let controlsVisible: Bool
     let onRequestPage: (Int) -> Void
     let onRetryPage: (Int) -> Void
     let onCancelPage: (Int) -> Void
     let onVisiblePageChanged: (Int) -> Void
+    let onToggleControls: () -> Void
 
     var body: some View {
         ContentUnavailableView(

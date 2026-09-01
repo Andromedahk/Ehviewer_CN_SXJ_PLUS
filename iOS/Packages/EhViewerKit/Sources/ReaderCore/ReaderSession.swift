@@ -37,19 +37,22 @@ public struct ReaderSessionConfiguration: Equatable, Sendable {
     public let tokenRequestAttempts: Int
     public let pageRequestAttempts: Int
     public let prefersOriginalImage: Bool
+    public let synchronizesDownloadsWhileReading: Bool
 
     public init(
         prefetchPageCount: Int = 2,
         prefetchBehindCount: Int = 1,
         tokenRequestAttempts: Int = 2,
         pageRequestAttempts: Int = 2,
-        prefersOriginalImage: Bool = false
+        prefersOriginalImage: Bool = false,
+        synchronizesDownloadsWhileReading: Bool = false
     ) {
         self.prefetchPageCount = min(max(0, prefetchPageCount), 100)
         self.prefetchBehindCount = min(max(0, prefetchBehindCount), 10)
         self.tokenRequestAttempts = min(max(1, tokenRequestAttempts), 5)
         self.pageRequestAttempts = min(max(1, pageRequestAttempts), 5)
         self.prefersOriginalImage = prefersOriginalImage
+        self.synchronizesDownloadsWhileReading = synchronizesDownloadsWhileReading
     }
 }
 
@@ -69,6 +72,7 @@ public actor ReaderSession {
     private let network: any ReaderPageNetwork
     private let pageStore: any ReaderPageStore
     private let progressStore: any ReaderProgressStore
+    private let downloadSynchronizer: (any ReaderDownloadSynchronizing)?
     private let configuration: ReaderSessionConfiguration
 
     private var progress: SpiderInfo
@@ -92,12 +96,14 @@ public actor ReaderSession {
         network: any ReaderPageNetwork,
         pageStore: any ReaderPageStore,
         progressStore: any ReaderProgressStore,
+        downloadSynchronizer: (any ReaderDownloadSynchronizing)? = nil,
         configuration: ReaderSessionConfiguration = ReaderSessionConfiguration()
     ) {
         self.gallery = gallery
         self.network = network
         self.pageStore = pageStore
         self.progressStore = progressStore
+        self.downloadSynchronizer = downloadSynchronizer
         self.configuration = configuration
         progress = SpiderInfo(gid: gallery.gid, token: gallery.token)
         progress.pages = gallery.pages
@@ -204,6 +210,7 @@ public actor ReaderSession {
         progress.startPage = index
         publish()
         try await progressStore.saveProgress(progress, gallery: gallery)
+        await downloadSynchronizer?.updateReadingProgress(progress, gallery: gallery)
 
         if pageTasks[index] != nil {
             pageTaskPurposes[index] = .user
@@ -228,6 +235,8 @@ public actor ReaderSession {
         pageTaskPurposes.removeAll()
         tokenTasks.removeAll()
         try? await progressStore.saveProgress(progress, gallery: gallery)
+        await downloadSynchronizer?.updateReadingProgress(progress, gallery: gallery)
+        await downloadSynchronizer?.readerSessionDidClose(gallery: gallery)
         for continuation in observers.values { continuation.finish() }
         observers.removeAll()
     }
@@ -239,6 +248,12 @@ public actor ReaderSession {
             progress = restored
             currentPage = min(max(0, restored.startPage), restored.pages - 1)
             states = Array(repeating: .idle, count: restored.pages)
+        } else if let restored = await downloadSynchronizer?.loadReadingProgress(gallery: gallery),
+                  isValid(restored) {
+            progress = restored
+            currentPage = min(max(0, restored.startPage), restored.pages - 1)
+            states = Array(repeating: .idle, count: restored.pages)
+            try? await progressStore.saveProgress(restored, gallery: gallery)
         } else {
             _ = try await token(for: 0)
         }
@@ -248,6 +263,7 @@ public actor ReaderSession {
         }
         currentPage = min(max(0, currentPage), progress.pages - 1)
         started = true
+        await downloadSynchronizer?.updateReadingProgress(progress, gallery: gallery)
         publish()
     }
 
@@ -280,11 +296,25 @@ public actor ReaderSession {
             if !force,
                let cached = try? await pageStore.loadPage(gallery: gallery, index: index) {
                 if Self.isLikelyImage(cached.data) {
-                    try transition(index, generation: generation, to: .ready(cached))
+                    let content = await synchronize(cached, index: index)
+                    try transition(index, generation: generation, to: .ready(content))
                     finishPageTask(index, generation: generation)
                     return
                 }
                 try? await pageStore.removePage(gallery: gallery, index: index)
+            }
+
+            if let downloadSynchronizer {
+                let linked = try? await downloadSynchronizer.pageForReading(
+                    gallery: gallery,
+                    index: index,
+                    synchronizeIfMissing: configuration.synchronizesDownloadsWhileReading
+                )
+                if let linked, Self.isLikelyImage(linked.data) {
+                    try transition(index, generation: generation, to: .ready(linked))
+                    finishPageTask(index, generation: generation)
+                    return
+                }
             }
 
             var forceHTML = force
@@ -326,7 +356,8 @@ public actor ReaderSession {
                         payload: payload
                     )
                     try Task.checkCancellation()
-                    try transition(index, generation: generation, to: .ready(content))
+                    let synchronized = await synchronize(content, index: index)
+                    try transition(index, generation: generation, to: .ready(synchronized))
                     finishPageTask(index, generation: generation)
                     return
                 } catch ReaderPageNetworkError.keyMismatch {
@@ -345,6 +376,7 @@ public actor ReaderSession {
             throw lastError
         } catch {
             guard pageGenerations[index] == generation else { return }
+            await downloadSynchronizer?.readerPageLoadDidFail(gallery: gallery, index: index)
             if Task.isCancelled || error is CancellationError || closed {
                 states[index] = .cancelled
             } else {
@@ -355,6 +387,21 @@ public actor ReaderSession {
             finishPageTask(index, generation: generation)
             publish()
         }
+    }
+
+    private func synchronize(_ content: ReaderPageContent, index: Int) async -> ReaderPageContent {
+        guard let downloadSynchronizer else { return content }
+        let payload = ReaderPagePayload(
+            data: content.data,
+            contentType: content.contentType,
+            fileExtension: content.fileExtension
+        )
+        return (try? await downloadSynchronizer.storePageFromReader(
+            gallery: gallery,
+            index: index,
+            payload: payload,
+            synchronizeIfMissing: configuration.synchronizesDownloadsWhileReading
+        )) ?? content
     }
 
     private func token(for index: Int) async throws -> String {
@@ -399,6 +446,7 @@ public actor ReaderSession {
             merge(tokenPage)
             if let token = progress.pageTokens[index], !token.isEmpty {
                 try? await progressStore.saveProgress(progress, gallery: gallery)
+                await downloadSynchronizer?.updateReadingProgress(progress, gallery: gallery)
                 return token
             }
             let correctedPreviewPage = progress.previewPerPage > 0
