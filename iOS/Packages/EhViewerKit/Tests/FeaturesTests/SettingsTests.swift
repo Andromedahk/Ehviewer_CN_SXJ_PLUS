@@ -31,6 +31,7 @@ final class SettingsTests: XCTestCase {
         await backing.set(false, forKey: AppSettingsKey.privacyHideAppSwitcherPreview)
         await backing.set(false, forKey: AppSettingsKey.privacyScreenCaptureProtection)
         await backing.set("allowed", forKey: AppSettingsKey.analyticsConsent)
+        await backing.set(true, forKey: AppSettingsKey.diagnosticsSaveParseErrorResponses)
 
         let settings = AppSettingsStore(settings: backing)
         await settings.restore()
@@ -56,6 +57,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(settings.privacyHideAppSwitcherPreview)
         XCTAssertFalse(settings.privacyScreenCaptureProtection)
         XCTAssertEqual(settings.analyticsConsent, .allowed)
+        XCTAssertTrue(settings.diagnosticsSaveParseErrorResponses)
     }
 
     @MainActor
@@ -104,6 +106,7 @@ final class SettingsTests: XCTestCase {
         settings.setPrivacyHideAppSwitcherPreview(false)
         settings.setPrivacyScreenCaptureProtection(false)
         settings.setAnalyticsConsent(.denied)
+        settings.setDiagnosticsSaveParseErrorResponses(true)
 
         await settings.persistNow()
 
@@ -118,6 +121,10 @@ final class SettingsTests: XCTestCase {
         let storedBrightness = await backing.double(
             forKey: AppSettingsKey.readerBrightness,
             defaultValue: 0
+        )
+        let storedSaveParseErrors = await backing.bool(
+            forKey: AppSettingsKey.diagnosticsSaveParseErrorResponses,
+            defaultValue: false
         )
         let storedCustomBrightness = await backing.bool(
             forKey: AppSettingsKey.readerCustomBrightness,
@@ -152,6 +159,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(storedShowGalleryPages)
         XCTAssertTrue(storedCustomBrightness)
         XCTAssertEqual(storedBrightness, 0.8, accuracy: 0.001)
+        XCTAssertTrue(storedSaveParseErrors)
         XCTAssertEqual(storedTimeout, 300)
         XCTAssertEqual(storedLanguage, "ja")
         XCTAssertTrue(storedAppLock)

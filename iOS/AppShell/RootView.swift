@@ -91,6 +91,9 @@ struct RootView: View {
         .task {
             await themeStore.restore()
             await appSettings.restore()
+            await container.diagnostics.setSaveParseErrorBodies(
+                appSettings.diagnosticsSaveParseErrorResponses
+            )
             await privacyGuard.restore()
             privacyGuard.screenCaptureDidChange(isCaptured: UIScreen.main.isCaptured)
             _ = await container.applyNetworkSettings(from: appSettings)
@@ -153,6 +156,10 @@ struct RootView: View {
             lanMigration: container.lanMigration,
             authenticator: container.biometricAuthenticator,
             networking: container.networking,
+            diagnostics: container.diagnostics,
+            cacheMaintenance: container.cacheMaintenance,
+            appInfo: container.appInfo,
+            versionChecker: container.versionChecker,
             pendingExternalRoute: $pendingExternalRoute,
             onSignOut: signOut,
             onRequestSignIn: showSignIn,

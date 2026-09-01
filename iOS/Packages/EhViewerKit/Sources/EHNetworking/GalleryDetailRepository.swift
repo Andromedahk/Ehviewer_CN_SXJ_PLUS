@@ -3,9 +3,11 @@ import Foundation
 
 public struct EHGalleryDetailRepository: GalleryDetailRepository, Sendable {
     private let client: EhAPIClient
+    private let diagnostics: any DiagnosticLogSink
 
-    public init(client: EhAPIClient) {
+    public init(client: EhAPIClient, diagnostics: any DiagnosticLogSink = NoopDiagnosticLogSink()) {
         self.client = client
+        self.diagnostics = diagnostics
     }
 
     public func fetchGalleryDetail(
@@ -13,15 +15,17 @@ public struct EHGalleryDetailRepository: GalleryDetailRepository, Sendable {
         token: String,
         forceRefresh: Bool
     ) async throws -> GalleryDetail {
+        var response: NetworkResponse?
         do {
-            let response = try await client.execute(
+            response = try await client.execute(
                 .gallery(gid: gid, token: token),
                 cachePolicy: forceRefresh ? .reloadIgnoringLocalCache : .useProtocolPolicy
             )
-            return try GalleryDetailParser.parse(response.data)
+            return try GalleryDetailParser.parse(response!.data)
         } catch let error as AppError {
             throw error
         } catch let error as GalleryParsingError {
+            recordParseFailure(error, operation: "gallery-detail", response: response)
             switch error {
             case .authenticationRequired:
                 throw AppError.authentication(.required)
@@ -45,6 +49,7 @@ public struct EHGalleryDetailRepository: GalleryDetailRepository, Sendable {
             throw AppError.authentication(.required)
         }
 
+        var response: NetworkResponse?
         do {
             let site = await client.selectedSite()
             let apiURL = try SiteRouter.url(for: .api, site: site)
@@ -62,7 +67,7 @@ public struct EHGalleryDetailRepository: GalleryDetailRepository, Sendable {
                 "token": token,
                 "rating": ratingUnits
             ])
-            let response = try await client.execute(NetworkRequest(
+            response = try await client.execute(NetworkRequest(
                 url: apiURL,
                 method: .post,
                 headers: [
@@ -74,10 +79,18 @@ public struct EHGalleryDetailRepository: GalleryDetailRepository, Sendable {
                 cachePolicy: .reloadIgnoringLocalCache,
                 retryBehavior: .never
             ))
-            return try RateGalleryParser.parse(response.data)
+            return try RateGalleryParser.parse(response!.data)
         } catch let error as AppError {
             throw error
         } catch let error as GalleryParsingError {
+            diagnostics.recordParseFailure(
+                operation: "gallery-rate",
+                requestURL: response?.url,
+                statusCode: response?.statusCode,
+                responseHeaders: response?.headers ?? [:],
+                responseBody: response?.data,
+                errorDescription: String(describing: error)
+            )
             if error == .authenticationRequired {
                 throw AppError.authentication(.required)
             }
@@ -87,5 +100,20 @@ public struct EHGalleryDetailRepository: GalleryDetailRepository, Sendable {
         } catch {
             throw AppError.network(.badResponse)
         }
+    }
+
+    private func recordParseFailure(
+        _ error: GalleryParsingError,
+        operation: String,
+        response: NetworkResponse?
+    ) {
+        diagnostics.recordParseFailure(
+            operation: operation,
+            requestURL: response?.url,
+            statusCode: response?.statusCode,
+            responseHeaders: response?.headers ?? [:],
+            responseBody: response?.data,
+            errorDescription: String(describing: error)
+        )
     }
 }

@@ -3,14 +3,22 @@ import OSLog
 
 struct OSLogLogger: AppLogger {
     private let logger: Logger
+    private let diagnosticSink: (any DiagnosticLogSink)?
 
-    init(subsystem: String = "org.ehviewer.ios") {
+    init(
+        subsystem: String = "org.ehviewer.ios",
+        diagnosticSink: (any DiagnosticLogSink)? = nil
+    ) {
         logger = Logger(subsystem: subsystem, category: "AppShell")
+        self.diagnosticSink = diagnosticSink
     }
 
     func log(_ level: LogLevel, _ message: String, metadata: LogMetadata) {
-        // Metadata is already expected to be redacted by the caller. Keep the
-        // initial implementation conservative and avoid serializing it here.
+        diagnosticSink?.recordLog(DiagnosticLogEntry(
+            level: level,
+            message: message,
+            metadata: metadata
+        ))
         switch level {
         case .trace, .debug:
             logger.debug("\(message, privacy: .public)")

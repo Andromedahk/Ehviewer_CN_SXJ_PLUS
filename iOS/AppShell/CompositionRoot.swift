@@ -10,6 +10,10 @@ import Storage
 @MainActor
 final class AppContainer {
     let logger: any AppLogger
+    let diagnostics: any DiagnosticLogManaging
+    let appInfo: AppVersionInfo
+    let versionChecker: any VersionChecking
+    let cacheMaintenance: any CacheMaintenanceManaging
     let settings: any SettingsStore
     let biometricAuthenticator: any BiometricAuthenticating
     let database: DatabaseWriter
@@ -36,8 +40,27 @@ final class AppContainer {
     let lanMigration: LANMigrationCoordinator
     let features: FeatureRuntime
 
-    init(logger: any AppLogger) throws {
+    init(logger: any AppLogger, diagnostics: any DiagnosticLogManaging) throws {
         self.logger = logger
+        self.diagnostics = diagnostics
+        let bundle = Bundle.main
+        let projectURL = URL(string: "https://github.com/Andromedahk/Ehviewer_CN_SXJ_PLUS")!
+        let appInfo = AppVersionInfo(
+            name: (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                ?? "EhViewer",
+            version: (bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+                ?? "0.1.0",
+            build: (bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1",
+            bundleIdentifier: bundle.bundleIdentifier ?? "org.ehviewer.ios",
+            distribution: DistributionChannel.detect(bundle: bundle),
+            projectURL: projectURL,
+            releasesURL: projectURL.appendingPathComponent("releases", isDirectory: true),
+            issuesURL: projectURL.appendingPathComponent("issues", isDirectory: true),
+            authorEmail: ""
+        )
+        self.appInfo = appInfo
+        self.versionChecker = UpdateChecker(appInfo: appInfo)
         let applicationSupportRoot = try FileManager.default.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,
@@ -91,8 +114,8 @@ final class AppContainer {
             secureStorage: secureStorage
         )
         networking = EhAPIClient(cookieStore: cookieStore, logger: logger)
-        galleryLists = EHGalleryListRepository(client: networking)
-        galleryDetails = EHGalleryDetailRepository(client: networking)
+        galleryLists = EHGalleryListRepository(client: networking, diagnostics: diagnostics)
+        galleryDetails = EHGalleryDetailRepository(client: networking, diagnostics: diagnostics)
         galleryServer = EHGalleryServerInteractionRepository(client: networking)
         authentication = AuthenticationSession(
             cookieStore: cookieStore,
@@ -109,7 +132,11 @@ final class AppContainer {
         let readerProgressStore = try DiskReaderProgressStore(rootURL: readerDirectories.progress)
         self.readerPageStore = readerPageStore
         self.readerProgressStore = readerProgressStore
-        let readerPageNetwork = EHReaderPageNetwork(client: networking)
+        let readerPageNetwork = EHReaderPageNetwork(client: networking, diagnostics: diagnostics)
+        cacheMaintenance = CacheMaintenanceService(
+            networking: networking,
+            readerCacheRoots: [readerDirectories.pageCache]
+        )
         let documentsRoot = try FileManager.default.url(
             for: .documentDirectory,
             in: .userDomainMask,
@@ -240,6 +267,10 @@ final class AppContainer {
 @MainActor
 struct CompositionRoot {
     func makeContainer() throws -> AppContainer {
-        try AppContainer(logger: OSLogLogger())
+        let diagnostics = try FileDiagnosticStore.applicationDefault()
+        return try AppContainer(
+            logger: OSLogLogger(diagnosticSink: diagnostics),
+            diagnostics: diagnostics
+        )
     }
 }

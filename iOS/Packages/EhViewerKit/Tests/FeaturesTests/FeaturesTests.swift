@@ -11,6 +11,8 @@ final class FeaturesTests: XCTestCase {
         XCTAssertTrue(FeaturesModule.implementedShellAreas.contains("SettingsForms"))
         XCTAssertTrue(FeaturesModule.implementedShellAreas.contains("UIKitReader"))
         XCTAssertTrue(FeaturesModule.implementedShellAreas.contains("ReaderSystemControls"))
+        XCTAssertTrue(FeaturesModule.implementedShellAreas.contains("Diagnostics"))
+        XCTAssertTrue(FeaturesModule.implementedShellAreas.contains("VersionChecking"))
     }
 
     func testReaderViewportPolicyCoversScalingContinuousDirectionsAndJumpBounds() {
@@ -103,6 +105,73 @@ final class FeaturesTests: XCTestCase {
         XCTAssertEqual(presentation.title, "请求超时")
         XCTAssertTrue(presentation.message.contains("稍后"))
         XCTAssertFalse(presentation.message.contains("URLError"))
+    }
+
+    func testDiagnosticsRedactCredentialsAndVersionComparisonUsesNumericComponents() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("EhViewerDiagnostics-(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let store = try FileDiagnosticStore(rootURL: root)
+        store.recordLog(DiagnosticLogEntry(
+            level: .warning,
+            message: "request failed: token=secret-token",
+            metadata: ["Authorization": "Bearer secret-token", "status": "500"]
+        ))
+        store.recordParseFailure(
+            operation: "gallery-detail",
+            requestURL: URL(string: "https://example.com/g/1?token=secret-token")!,
+            statusCode: 500,
+            responseHeaders: ["Cookie": "sid=secret-cookie"],
+            responseBody: Data(#"{"token":"secret-token"}"#.utf8),
+            errorDescription: "invalidJSON"
+        )
+
+        var snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.logs.count, 1)
+        XCTAssertFalse(snapshot.logs[0].message.contains("secret-token"))
+        XCTAssertEqual(snapshot.logs[0].metadata["Authorization"], "<redacted>")
+        XCTAssertNil(snapshot.parseFailures[0].responseBody)
+        XCTAssertEqual(snapshot.parseFailures[0].requestURL, "https://example.com/g/1")
+
+        await store.setSaveParseErrorBodies(true)
+        store.recordParseFailure(
+            operation: "reader-page",
+            requestURL: URL(string: "https://example.com/s/1")!,
+            statusCode: 200,
+            responseHeaders: [:],
+            responseBody: Data(#"{"token":"another-secret"}"#.utf8),
+            errorDescription: "invalidJSON"
+        )
+        snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.parseFailures.count, 2)
+        XCTAssertTrue(snapshot.parseFailures[1].responseBody?.contains("<redacted>") == true)
+        XCTAssertFalse(snapshot.parseFailures[1].responseBody?.contains("another-secret") == true)
+
+        let appInfo = AppVersionInfo(
+            name: "EhViewer",
+            version: "1.0.0",
+            build: "1",
+            bundleIdentifier: "org.ehviewer.ios",
+            distribution: .sourceBuild,
+            projectURL: URL(string: "https://example.com/project")!,
+            releasesURL: URL(string: "https://example.com/releases")!,
+            issuesURL: URL(string: "https://example.com/issues")!,
+            authorEmail: ""
+        )
+        let exportURL = try await store.export(application: appInfo)
+        defer { try? FileManager.default.removeItem(at: exportURL) }
+        let exported = String(decoding: try Data(contentsOf: exportURL), as: UTF8.self)
+        XCTAssertFalse(exported.contains("secret-token"))
+        XCTAssertFalse(exported.contains("another-secret"))
+
+        try await store.clear()
+        snapshot = await store.snapshot()
+        XCTAssertTrue(snapshot.logs.isEmpty)
+        XCTAssertTrue(snapshot.parseFailures.isEmpty)
+
+        XCTAssertTrue(VersionNumber.isNewer("v1.10.0", than: "1.9.9"))
+        XCTAssertFalse(VersionNumber.isNewer("1.2.0", than: "1.2"))
     }
 
     func testGalleryListStateKeepsTypedFailureAndGalleryPayload() {

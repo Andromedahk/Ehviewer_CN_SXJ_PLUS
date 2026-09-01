@@ -2,7 +2,7 @@
 ///
 /// Implementations belong to the composition root. Domain code only knows
 /// about levels and redacted, string-based metadata.
-public enum LogLevel: String, CaseIterable, Sendable {
+public enum LogLevel: String, CaseIterable, Codable, Sendable {
     case trace
     case debug
     case info

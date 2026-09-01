@@ -5,10 +5,16 @@ import Foundation
 public struct EHReaderPageNetwork: ReaderPageNetwork, Sendable {
     private let client: EhAPIClient
     private let timeoutSeconds: Int?
+    private let diagnostics: any DiagnosticLogSink
 
-    public init(client: EhAPIClient, timeoutSeconds: Int? = 30) {
+    public init(
+        client: EhAPIClient,
+        timeoutSeconds: Int? = 30,
+        diagnostics: any DiagnosticLogSink = NoopDiagnosticLogSink()
+    ) {
         self.client = client
         self.timeoutSeconds = timeoutSeconds
+        self.diagnostics = diagnostics
     }
 
     public func fetchTokenPage(
@@ -18,12 +24,13 @@ public struct EHReaderPageNetwork: ReaderPageNetwork, Sendable {
         guard let galleryToken = gallery.token, !galleryToken.isEmpty, previewPage >= 0 else {
             throw AppError.remoteProtocolChanged
         }
+        var response: NetworkResponse?
         do {
-            let response = try await client.execute(
+            response = try await client.execute(
                 .gallery(gid: gallery.gid, token: galleryToken, page: previewPage),
                 cachePolicy: .reloadIgnoringLocalCache
             )
-            let detail = try GalleryDetailParser.parse(response.data)
+            let detail = try GalleryDetailParser.parse(response!.data)
             let previews = detail.spiderInfoPreviewSet.isEmpty
                 ? detail.previewSet
                 : detail.spiderInfoPreviewSet
@@ -57,6 +64,7 @@ public struct EHReaderPageNetwork: ReaderPageNetwork, Sendable {
         } catch let error as AppError {
             throw error
         } catch let error as GalleryParsingError {
+            recordParseFailure(error, operation: "reader-token-page", response: response)
             throw map(error)
         } catch is SiteRouteError {
             throw AppError.remoteProtocolChanged
@@ -74,6 +82,7 @@ public struct EHReaderPageNetwork: ReaderPageNetwork, Sendable {
         forceHTML: Bool,
         prefersOriginal: Bool
     ) async throws -> ReaderResolvedPage {
+        var response: NetworkResponse?
         do {
             let site = await client.selectedSite()
             let pageURL = try SiteRouter.url(
@@ -84,13 +93,13 @@ public struct EHReaderPageNetwork: ReaderPageNetwork, Sendable {
             let refreshedShowKey: String?
 
             if showKey == nil || forceHTML {
-                let response = try await client.execute(NetworkRequest(
+                response = try await client.execute(NetworkRequest(
                     url: pageURL,
                     headers: ["Referer": SiteRouter.snapshot(for: site).referer],
                     cachePolicy: .reloadIgnoringLocalCache,
                     timeoutSeconds: timeoutSeconds
                 ))
-                let htmlResult = try GalleryPageParser.parse(response.data)
+                let htmlResult = try GalleryPageParser.parse(response!.data)
                 result = ImagePageAPIResult(
                     imageUrl: htmlResult.imageUrl,
                     skipHathKey: htmlResult.skipHathKey,
@@ -121,7 +130,7 @@ public struct EHReaderPageNetwork: ReaderPageNetwork, Sendable {
                     "imgkey": pageToken,
                     "showkey": showKey
                 ])
-                let response = try await client.execute(NetworkRequest(
+                response = try await client.execute(NetworkRequest(
                     url: apiURL,
                     method: .post,
                     headers: headers,
@@ -130,7 +139,7 @@ public struct EHReaderPageNetwork: ReaderPageNetwork, Sendable {
                     timeoutSeconds: timeoutSeconds,
                     retryBehavior: .idempotent
                 ))
-                result = try GalleryPageAPIParser.parse(response.data)
+                result = try GalleryPageAPIParser.parse(response!.data)
                 refreshedShowKey = nil
             }
 
@@ -161,6 +170,7 @@ public struct EHReaderPageNetwork: ReaderPageNetwork, Sendable {
         } catch let error as ReaderPageNetworkError {
             throw error
         } catch let error as GalleryParsingError {
+            recordParseFailure(error, operation: "reader-page", response: response)
             if case let .serverMessage(message) = error,
                message.caseInsensitiveCompare("Key mismatch") == .orderedSame {
                 throw ReaderPageNetworkError.keyMismatch
@@ -255,5 +265,20 @@ public struct EHReaderPageNetwork: ReaderPageNetwork, Sendable {
              .invalidEncoding, .invalidJSON, .missingRequiredElement, .invalidGalleryURL:
             .remoteProtocolChanged
         }
+    }
+
+    private func recordParseFailure(
+        _ error: GalleryParsingError,
+        operation: String,
+        response: NetworkResponse?
+    ) {
+        diagnostics.recordParseFailure(
+            operation: operation,
+            requestURL: response?.url,
+            statusCode: response?.statusCode,
+            responseHeaders: response?.headers ?? [:],
+            responseBody: response?.data,
+            errorDescription: String(describing: error)
+        )
     }
 }

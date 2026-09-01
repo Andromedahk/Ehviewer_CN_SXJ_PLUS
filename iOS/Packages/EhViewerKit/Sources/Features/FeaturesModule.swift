@@ -49,7 +49,10 @@ public enum FeaturesModule {
         "SettingsForms",
         "ReaderSettings",
         "DownloadSettings",
-        "NetworkSettings"
+        "NetworkSettings",
+        "Diagnostics",
+        "About",
+        "VersionChecking"
     ]
 }
 

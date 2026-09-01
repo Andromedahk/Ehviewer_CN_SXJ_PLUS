@@ -16,6 +16,10 @@ public struct SettingsRootView: View {
     private let galleryArchive: (any LocalGalleryArchiveControlling)?
     private let lanMigration: (any LANMigrationControlling)?
     private let authenticator: (any BiometricAuthenticating)?
+    private let diagnostics: (any DiagnosticLogManaging)?
+    private let cacheMaintenance: (any CacheMaintenanceManaging)?
+    private let appInfo: AppVersionInfo?
+    private let versionChecker: (any VersionChecking)?
     private let onApplyNetworkSettings: (() async -> Bool)?
 
     public init(
@@ -28,6 +32,10 @@ public struct SettingsRootView: View {
         galleryArchive: (any LocalGalleryArchiveControlling)? = nil,
         lanMigration: (any LANMigrationControlling)? = nil,
         authenticator: (any BiometricAuthenticating)? = nil,
+        diagnostics: (any DiagnosticLogManaging)? = nil,
+        cacheMaintenance: (any CacheMaintenanceManaging)? = nil,
+        appInfo: AppVersionInfo? = nil,
+        versionChecker: (any VersionChecking)? = nil,
         onApplyNetworkSettings: (() async -> Bool)? = nil
     ) {
         _themeStore = ObservedObject(wrappedValue: themeStore)
@@ -39,6 +47,10 @@ public struct SettingsRootView: View {
         self.galleryArchive = galleryArchive
         self.lanMigration = lanMigration
         self.authenticator = authenticator
+        self.diagnostics = diagnostics
+        self.cacheMaintenance = cacheMaintenance
+        self.appInfo = appInfo
+        self.versionChecker = versionChecker
         self.onApplyNetworkSettings = onApplyNetworkSettings
     }
 
@@ -129,17 +141,32 @@ public struct SettingsRootView: View {
                     }
                 }
 
-                NavigationLink {
-                    PlaceholderSettingsView(
-                        title: AppLocalization.string(.settingsAbout, locale: locale),
-                        systemImage: "info.circle",
-                        message: "版本、许可和项目链接将在此处统一管理。"
-                    )
-                } label: {
-                    Label {
-                        AppText(.settingsAbout)
-                    } icon: {
-                        Image(systemName: "info.circle")
+                if let diagnostics, let cacheMaintenance, let appInfo {
+                    NavigationLink {
+                        DiagnosticsView(
+                            settings: settings,
+                            diagnostics: diagnostics,
+                            cacheMaintenance: cacheMaintenance,
+                            appInfo: appInfo
+                        )
+                    } label: {
+                        Label {
+                            AppText(.settingsDiagnostics)
+                        } icon: {
+                            Image(systemName: "stethoscope")
+                        }
+                    }
+                }
+
+                if let appInfo, let versionChecker {
+                    NavigationLink {
+                        AboutView(appInfo: appInfo, versionChecker: versionChecker)
+                    } label: {
+                        Label {
+                            AppText(.settingsAbout)
+                        } icon: {
+                            Image(systemName: "info.circle")
+                        }
                     }
                 }
             }
@@ -843,20 +870,5 @@ public struct NetworkSettingsView: View {
                 Task { @MainActor in set(value) }
             }
         )
-    }
-}
-
-private struct PlaceholderSettingsView: View {
-    let title: String
-    let systemImage: String
-    let message: String
-
-    var body: some View {
-        ContentUnavailableView {
-            Label(title, systemImage: systemImage)
-        } description: {
-            Text(message)
-        }
-        .navigationTitle(title)
     }
 }

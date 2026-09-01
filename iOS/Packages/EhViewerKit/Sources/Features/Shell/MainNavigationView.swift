@@ -108,6 +108,10 @@ public struct MainNavigationView: View {
     private let galleryArchive: (any LocalGalleryArchiveControlling)?
     private let lanMigration: (any LANMigrationControlling)?
     private let authenticator: (any BiometricAuthenticating)?
+    private let diagnostics: any DiagnosticLogManaging
+    private let cacheMaintenance: any CacheMaintenanceManaging
+    private let appInfo: AppVersionInfo
+    private let versionChecker: any VersionChecking
     private let settings: any SettingsStore
     private let searchRepository: any SearchRulesRepository
     private let onSignOut: () -> Void
@@ -145,6 +149,10 @@ public struct MainNavigationView: View {
         lanMigration: (any LANMigrationControlling)? = nil,
         authenticator: (any BiometricAuthenticating)? = nil,
         networking: EhAPIClient,
+        diagnostics: any DiagnosticLogManaging,
+        cacheMaintenance: any CacheMaintenanceManaging,
+        appInfo: AppVersionInfo,
+        versionChecker: any VersionChecking,
         pendingExternalRoute: Binding<ExternalEntryRoute?> = .constant(nil),
         onSignOut: @escaping () -> Void = {},
         onRequestSignIn: @escaping () -> Void = {},
@@ -177,6 +185,10 @@ public struct MainNavigationView: View {
         self.galleryArchive = galleryArchive
         self.lanMigration = lanMigration
         self.authenticator = authenticator
+        self.diagnostics = diagnostics
+        self.cacheMaintenance = cacheMaintenance
+        self.appInfo = appInfo
+        self.versionChecker = versionChecker
         self.settings = settings
         self.searchRepository = searchRepository
         self.onSignOut = onSignOut
@@ -357,6 +369,10 @@ public struct MainNavigationView: View {
                 galleryArchive: galleryArchive,
                 lanMigration: lanMigration,
                 authenticator: authenticator,
+                diagnostics: diagnostics,
+                cacheMaintenance: cacheMaintenance,
+                appInfo: appInfo,
+                versionChecker: versionChecker,
                 onApplyNetworkSettings: applyNetworkSettings
             )
         }

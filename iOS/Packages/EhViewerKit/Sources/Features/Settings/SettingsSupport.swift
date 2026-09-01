@@ -275,6 +275,7 @@ public enum AppSettingsKey {
     public static let privacyHideAppSwitcherPreview = "privacy_hide_app_switcher_preview"
     public static let privacyScreenCaptureProtection = "privacy_screen_capture_protection"
     public static let analyticsConsent = "analytics_consent"
+    public static let diagnosticsSaveParseErrorResponses = "diagnostics_save_parse_error_responses"
 }
 
 /// Shared, observable owner for the scalar preferences exposed by the Settings feature.
@@ -338,6 +339,7 @@ public final class AppSettingsStore: ObservableObject {
     @Published public private(set) var privacyHideAppSwitcherPreview = true
     @Published public private(set) var privacyScreenCaptureProtection = true
     @Published public private(set) var analyticsConsent: AnalyticsConsent = .undecided
+    @Published public private(set) var diagnosticsSaveParseErrorResponses = false
 
     private let settings: any SettingsStore
 
@@ -590,6 +592,10 @@ public final class AppSettingsStore: ObservableObject {
             forKey: AppSettingsKey.analyticsConsent,
             defaultValue: AnalyticsConsent.undecided.rawValue
         ) ?? "") ?? .undecided
+        diagnosticsSaveParseErrorResponses = await settings.bool(
+            forKey: AppSettingsKey.diagnosticsSaveParseErrorResponses,
+            defaultValue: false
+        )
     }
 
     public func setDisplayMode(_ value: GalleryDisplayMode) {
@@ -847,6 +853,11 @@ public final class AppSettingsStore: ObservableObject {
         save(value.rawValue, key: AppSettingsKey.analyticsConsent)
     }
 
+    public func setDiagnosticsSaveParseErrorResponses(_ value: Bool) {
+        diagnosticsSaveParseErrorResponses = value
+        save(value, key: AppSettingsKey.diagnosticsSaveParseErrorResponses)
+    }
+
     /// Builds the exact core-module values that the network composition root can consume.
     public func makeNetworkConfiguration() throws -> EffectiveNetworkConfiguration {
         let proxy: NetworkProxyConfiguration
@@ -991,6 +1002,10 @@ public final class AppSettingsStore: ObservableObject {
             forKey: AppSettingsKey.privacyScreenCaptureProtection
         )
         await settings.set(analyticsConsent.rawValue, forKey: AppSettingsKey.analyticsConsent)
+        await settings.set(
+            diagnosticsSaveParseErrorResponses,
+            forKey: AppSettingsKey.diagnosticsSaveParseErrorResponses
+        )
     }
 
     private func save(_ value: String, key: String) {

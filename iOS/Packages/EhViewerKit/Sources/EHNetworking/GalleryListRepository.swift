@@ -230,9 +230,11 @@ public enum GalleryListURLBuilder {
 
 public struct EHGalleryListRepository: GalleryListRepository, Sendable {
     private let client: EhAPIClient
+    private let diagnostics: any DiagnosticLogSink
 
-    public init(client: EhAPIClient) {
+    public init(client: EhAPIClient, diagnostics: any DiagnosticLogSink = NoopDiagnosticLogSink()) {
         self.client = client
+        self.diagnostics = diagnostics
     }
 
     public func fetchGalleries(
@@ -240,29 +242,31 @@ public struct EHGalleryListRepository: GalleryListRepository, Sendable {
         page: GalleryListPage,
         forceRefresh: Bool
     ) async throws -> GalleryListResult {
+        var response: NetworkResponse?
         do {
             if query.source == .imageSearch, page == .initial {
                 throw AppError.remoteProtocolChanged
             }
             let site = await client.selectedSite()
             let url = try GalleryListURLBuilder.url(for: query, page: page, site: site)
-            let response = try await client.execute(NetworkRequest(
+            response = try await client.execute(NetworkRequest(
                 url: url,
                 cachePolicy: forceRefresh ? .reloadIgnoringLocalCache : .useProtocolPolicy
             ))
             switch query.source {
             case .popular:
-                return try PopularGalleriesParser.parse(response.data)
+                return try PopularGalleriesParser.parse(response!.data)
             case .subscriptions:
-                return try WatchedGalleriesParser.parse(response.data)
+                return try WatchedGalleriesParser.parse(response!.data)
             case .home, .topList, .uploader, .tag, .search:
-                return try GalleryListParser.parse(response.data)
+                return try GalleryListParser.parse(response!.data)
             case .imageSearch:
-                return try GalleryListParser.parse(response.data)
+                return try GalleryListParser.parse(response!.data)
             }
         } catch let error as AppError {
             throw error
         } catch let error as GalleryParsingError {
+            recordParseFailure(error, operation: "gallery-list", response: response)
             switch error {
             case .authenticationRequired:
                 throw AppError.authentication(.required)
@@ -280,17 +284,19 @@ public struct EHGalleryListRepository: GalleryListRepository, Sendable {
     public func searchGalleriesByImage(
         _ request: GalleryImageSearchRequest
     ) async throws -> GalleryListResult {
+        var response: NetworkResponse?
         do {
             let site = await client.selectedSite()
             let networkRequest = try GalleryImageSearchRequestBuilder.networkRequest(
                 for: request,
                 site: site
             )
-            let response = try await client.execute(networkRequest)
-            return try GalleryListParser.parse(response.data)
+            response = try await client.execute(networkRequest)
+            return try GalleryListParser.parse(response!.data)
         } catch let error as AppError {
             throw error
         } catch let error as GalleryParsingError {
+            recordParseFailure(error, operation: "gallery-image-search", response: response)
             if error == .authenticationRequired {
                 throw AppError.authentication(.required)
             }
@@ -303,18 +309,35 @@ public struct EHGalleryListRepository: GalleryListRepository, Sendable {
     }
 
     public func fetchTopLists(forceRefresh: Bool) async throws -> TopListDetail {
+        var response: NetworkResponse?
         do {
-            let response = try await client.execute(
+            response = try await client.execute(
                 .topList,
                 cachePolicy: forceRefresh ? .reloadIgnoringLocalCache : .useProtocolPolicy
             )
-            return try TopListParser.parse(response.data)
+            return try TopListParser.parse(response!.data)
         } catch let error as AppError {
             throw error
-        } catch is GalleryParsingError {
+        } catch let error as GalleryParsingError {
+            recordParseFailure(error, operation: "top-lists", response: response)
             throw AppError.remoteProtocolChanged
         } catch {
             throw AppError.network(.badResponse)
         }
+    }
+
+    private func recordParseFailure(
+        _ error: GalleryParsingError,
+        operation: String,
+        response: NetworkResponse?
+    ) {
+        diagnostics.recordParseFailure(
+            operation: operation,
+            requestURL: response?.url,
+            statusCode: response?.statusCode,
+            responseHeaders: response?.headers ?? [:],
+            responseBody: response?.data,
+            errorDescription: String(describing: error)
+        )
     }
 }
