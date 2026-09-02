@@ -25,3 +25,6 @@ xcuserdata/
 
 # Swift Package Manager
 iOS/Packages/EhViewerKit/.build/
+
+# Runtime URL cache
+iOS/Packages/EhViewerKit/ehviewer-http/
