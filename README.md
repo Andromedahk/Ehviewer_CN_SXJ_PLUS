@@ -15,6 +15,14 @@
 
 An E-Hentai Application for Android.
 
+## iOS 版本
+
+仓库的 `iOS` 分支与 [iOS 目录](iOS/README.md) 包含原生 Swift 重写版。目前版本为 0.1.0 内部预览版，最低支持 iOS/iPadOS 17.0，可运行于 iPhone 和 iPad。
+
+iOS 版已经接通图库浏览与搜索、详情及服务器交互、UIKit 阅读器、后台下载、本地归档、离线标签、SMB/NAS、双向迁移和 Wi-Fi 数据迁移等核心流程。当前主要通过 Xcode 自签名或登记设备的 Ad Hoc 包进行测试，尚未提供面向公众的正式 IPA、App Store 或 TestFlight 外部测试版本。
+
+构建、安装、签名说明、当前限制和详细功能状态请查看 [EhViewer iOS README](iOS/README.md)。
+
 # Download
 
 点击前往下载：
