@@ -66,7 +66,6 @@ public struct GallerySearchView: View {
             historySection
             scopeSection
             filtersSection
-            actionSection
         }
         .navigationTitle("搜索")
         .toolbar {
@@ -147,6 +146,20 @@ public struct GallerySearchView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("清除关键词")
                 }
+                Button {
+                    submit()
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Color.accentColor, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(viewModel.query.validationMessage != nil)
+                .opacity(viewModel.query.validationMessage == nil ? 1 : 0.45)
+                .accessibilityLabel("开始搜索")
+                .accessibilityHint("使用当前关键词和筛选条件搜索图库")
             }
 
             if let validationMessage = viewModel.query.validationMessage {
@@ -306,21 +319,6 @@ public struct GallerySearchView: View {
                 Text("页")
                     .foregroundStyle(.secondary)
             }
-        }
-    }
-
-    private var actionSection: some View {
-        Section {
-            Button {
-                submit()
-            } label: {
-                Label("开始搜索", systemImage: "magnifyingglass")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(viewModel.query.validationMessage != nil)
-        } footer: {
-            Text("搜索结果会在图库列表中打开；关键词会自动加入搜索历史。")
         }
     }
 

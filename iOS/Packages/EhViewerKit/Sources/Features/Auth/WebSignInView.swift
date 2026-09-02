@@ -91,12 +91,41 @@ private struct LoginWebView: NSViewRepresentable {
 private func makeWebView(coordinator: NavigationCoordinator) -> WKWebView {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .default()
+    configuration.defaultWebpagePreferences.allowsContentJavaScript = true
     let webView = WKWebView(frame: .zero, configuration: configuration)
     webView.navigationDelegate = coordinator
     Task { @MainActor in
-        await coordinator.prepareAndLoad(webView)
+        let evaluatedUserAgent = try? await webView.evaluateJavaScript("navigator.userAgent")
+        await coordinator.prepareAndLoad(
+            webView,
+            userAgent: evaluatedUserAgent as? String
+        )
     }
     return webView
+}
+
+enum LoginNavigationPolicy {
+    private static let cloudflareChallengeHosts: Set<String> = [
+        "challenges.cloudflare.com"
+    ]
+    private static let allowedBlankDocuments: Set<String> = [
+        "about:blank",
+        "about:srcdoc"
+    ]
+
+    static func allows(_ url: URL?, isMainFrame: Bool) -> Bool {
+        guard let url else { return false }
+        let absoluteString = url.absoluteString.lowercased()
+        if allowedBlankDocuments.contains(absoluteString) {
+            return !isMainFrame
+        }
+        guard url.scheme?.caseInsensitiveCompare("https") == .orderedSame,
+              let host = url.host?.lowercased() else {
+            return false
+        }
+        return EHIdentityCookie.domains.contains(host)
+            || cloudflareChallengeHosts.contains(host)
+    }
 }
 
 @MainActor
@@ -119,8 +148,8 @@ private final class NavigationCoordinator: NSObject, WKNavigationDelegate {
         self.onError = onError
     }
 
-    func prepareAndLoad(_ webView: WKWebView) async {
-        await login.prepareForLogin()
+    func prepareAndLoad(_ webView: WKWebView, userAgent: String?) async {
+        await login.prepareForLogin(userAgent: userAgent)
         webView.load(URLRequest(url: login.signInURL))
     }
 
@@ -128,11 +157,11 @@ private final class NavigationCoordinator: NSObject, WKNavigationDelegate {
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction
     ) async -> WKNavigationActionPolicy {
-        guard let host = navigationAction.request.url?.host?.lowercased() else {
-            return .cancel
-        }
-        let allowedHosts = EHIdentityCookie.domains
-        return allowedHosts.contains(host) ? .allow : .cancel
+        let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        return LoginNavigationPolicy.allows(
+            navigationAction.request.url,
+            isMainFrame: isMainFrame
+        ) ? .allow : .cancel
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {

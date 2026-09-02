@@ -6,6 +6,7 @@ import SwiftUI
 public struct GalleryDetailView: View {
     @StateObject private var viewModel: GalleryDetailViewModel
     @State private var showsRatingEditor = false
+    @State private var showsMetadata = false
     @State private var selectedRating = 5.0
     @State private var interactionSheet: GalleryInteractionSheet?
     private let translator: GalleryTagTranslator
@@ -301,7 +302,13 @@ public struct GalleryDetailView: View {
     }
 
     private func progressCards(_ detail: GalleryDetail) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
+        LazyVGrid(
+            columns: [
+                GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top),
+                GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top)
+            ],
+            spacing: 12
+        ) {
             DetailCard(title: "阅读进度", systemImage: "book.pages") {
                 if let page = viewModel.currentPage {
                     Text("第 \(page) / \(max(detail.pageCount, page)) 页")
@@ -366,26 +373,31 @@ public struct GalleryDetailView: View {
 
     private func metadataCard(_ detail: GalleryDetail) -> some View {
         DetailCard(title: "元数据", systemImage: "info.circle") {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 12) {
-                MetadataItem(title: "语言", value: detail.language ?? detail.simpleLanguage ?? "未知")
-                MetadataItem(title: "可见性", value: detail.visible ?? "未知")
-                MetadataItem(title: "文件大小", value: detail.size ?? "未知")
-                MetadataItem(title: "页数", value: "\(detail.pageCount)")
-                MetadataItem(title: "收藏人数", value: "\(detail.favoriteCount)")
-                MetadataItem(title: "种子", value: "\(detail.torrentCount)")
-                MetadataItem(title: "收藏状态", value: detail.isFavorited ? "已收藏" : "未收藏")
-                MetadataItem(title: "预览页", value: "\(detail.previewPages)")
-            }
-
-            if let parent = detail.parent, !parent.isEmpty {
-                Divider()
-                LabeledContent("父图库") {
-                    Text(parent)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
+            DisclosureGroup(isExpanded: $showsMetadata) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 12) {
+                    MetadataItem(title: "语言", value: detail.language ?? detail.simpleLanguage ?? "未知")
+                    MetadataItem(title: "可见性", value: detail.visible ?? "未知")
+                    MetadataItem(title: "文件大小", value: detail.size ?? "未知")
+                    MetadataItem(title: "页数", value: "\(detail.pageCount)")
+                    MetadataItem(title: "收藏人数", value: "\(detail.favoriteCount)")
+                    MetadataItem(title: "种子", value: "\(detail.torrentCount)")
+                    MetadataItem(title: "收藏状态", value: detail.isFavorited ? "已收藏" : "未收藏")
+                    MetadataItem(title: "预览页", value: "\(detail.previewPages)")
                 }
-                .font(.subheadline)
+
+                if let parent = detail.parent, !parent.isEmpty {
+                    Divider()
+                    LabeledContent("父图库") {
+                        Text(parent)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                    }
+                    .font(.subheadline)
+                }
+            } label: {
+                Text(showsMetadata ? "收起元数据" : "查看元数据")
+                    .font(.subheadline.weight(.medium))
             }
         }
     }

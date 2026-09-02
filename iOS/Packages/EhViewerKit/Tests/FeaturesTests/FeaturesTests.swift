@@ -4,6 +4,37 @@ import XCTest
 @testable import Features
 
 final class FeaturesTests: XCTestCase {
+    func testWebLoginNavigationAllowsCloudflareChallengeWithoutOpeningExternalSites() {
+        XCTAssertTrue(LoginNavigationPolicy.allows(
+            URL(string: "https://forums.e-hentai.org/index.php?act=Login"),
+            isMainFrame: true
+        ))
+        XCTAssertTrue(LoginNavigationPolicy.allows(
+            URL(string: "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/flow"),
+            isMainFrame: false
+        ))
+        XCTAssertTrue(LoginNavigationPolicy.allows(
+            URL(string: "about:blank"),
+            isMainFrame: false
+        ))
+        XCTAssertTrue(LoginNavigationPolicy.allows(
+            URL(string: "about:srcdoc"),
+            isMainFrame: false
+        ))
+        XCTAssertFalse(LoginNavigationPolicy.allows(
+            URL(string: "about:blank"),
+            isMainFrame: true
+        ))
+        XCTAssertFalse(LoginNavigationPolicy.allows(
+            URL(string: "https://example.com/phishing"),
+            isMainFrame: true
+        ))
+        XCTAssertFalse(LoginNavigationPolicy.allows(
+            URL(string: "http://e-hentai.org/"),
+            isMainFrame: true
+        ))
+    }
+
     func testFeatureAreasAreRegistered() {
         XCTAssertTrue(FeaturesModule.plannedAreas.contains("Reader"))
         XCTAssertEqual(FeaturesModule.name, "Features")

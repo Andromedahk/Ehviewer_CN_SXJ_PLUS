@@ -52,6 +52,23 @@ final class EHNetworkingTests: XCTestCase {
         XCTAssertEqual(cookieStore.cookies(for: testURL).first(where: { $0.name == "igneous" })?.value, "abc")
     }
 
+    func testRequestsAdoptWebViewUserAgentWithoutRebuildingClient() async throws {
+        let userAgentStore = RequestUserAgentStore(initialValue: "Initial Browser")
+        URLProtocolStub.state.enqueue(StubbedResult(statusCode: 200))
+        URLProtocolStub.state.enqueue(StubbedResult(statusCode: 200))
+        let client = makeClient(userAgentProvider: { userAgentStore.value })
+
+        _ = try await client.execute(NetworkRequest(url: testURL))
+        XCTAssertTrue(userAgentStore.update("  WKWebView Browser  "))
+        XCTAssertFalse(userAgentStore.update("   "))
+        _ = try await client.execute(NetworkRequest(url: testURL))
+
+        let requests = URLProtocolStub.state.requests
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests[0].value(forHTTPHeaderField: "User-Agent"), "Initial Browser")
+        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "User-Agent"), "WKWebView Browser")
+    }
+
     func testIdempotentRequestRetries408429And5xxWithinBudget() async throws {
         URLProtocolStub.state.enqueue(StubbedResult(statusCode: 500))
         URLProtocolStub.state.enqueue(StubbedResult(
@@ -615,7 +632,8 @@ final class EHNetworkingTests: XCTestCase {
     private func makeClient(
         requestTimeoutSeconds: Int? = 30,
         retryPolicy: RetryPolicy = RetryPolicy(),
-        cookieStore: CookieStore? = nil
+        cookieStore: CookieStore? = nil,
+        userAgentProvider: @escaping @Sendable () -> String = { EHRequestHeaders.userAgent }
     ) -> EhAPIClient {
         let sessionConfiguration = URLSessionConfiguration.ephemeral
         sessionConfiguration.protocolClasses = [URLProtocolStub.self]
@@ -632,7 +650,8 @@ final class EHNetworkingTests: XCTestCase {
             ),
             cookieStore: cookieStore ?? makeCookieStore(),
             sessionConfiguration: sessionConfiguration,
-            urlCache: memoryCache
+            urlCache: memoryCache,
+            userAgentProvider: userAgentProvider
         )
     }
 

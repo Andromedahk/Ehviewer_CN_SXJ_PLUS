@@ -113,7 +113,12 @@ final class AppContainer {
             settings: settings,
             secureStorage: secureStorage
         )
-        networking = EhAPIClient(cookieStore: cookieStore, logger: logger)
+        let userAgentStore = RequestUserAgentStore()
+        networking = EhAPIClient(
+            cookieStore: cookieStore,
+            userAgentProvider: { [userAgentStore] in userAgentStore.value },
+            logger: logger
+        )
         galleryLists = EHGalleryListRepository(client: networking, diagnostics: diagnostics)
         galleryDetails = EHGalleryDetailRepository(client: networking, diagnostics: diagnostics)
         galleryServer = EHGalleryServerInteractionRepository(client: networking)
@@ -125,7 +130,10 @@ final class AppContainer {
         )
         webLogin = WebLoginCoordinator(
             authentication: authentication,
-            synchronizer: WebCookieSynchronizer(cookieStore: cookieStore)
+            synchronizer: WebCookieSynchronizer(cookieStore: cookieStore),
+            updateUserAgent: { [userAgentStore] userAgent in
+                _ = userAgentStore.update(userAgent)
+            }
         )
         let readerDirectories = try ReaderStorageDirectories.applicationDefault()
         let readerPageStore = try DiskReaderPageStore(rootURL: readerDirectories.pageCache)
@@ -167,8 +175,9 @@ final class AppContainer {
             smbStorage: storage.smb,
             nasDeletionQueue: nasDeletionQueue,
             rootURL: downloadRoot,
-            requestHeaders: { [cookieStore] url in
+            requestHeaders: { [cookieStore, userAgentStore] url in
                 var headers = EHRequestHeaders.defaults
+                headers["User-Agent"] = userAgentStore.value
                 if let cookie = cookieStore.requestHeader(for: url) {
                     headers["Cookie"] = cookie
                 }

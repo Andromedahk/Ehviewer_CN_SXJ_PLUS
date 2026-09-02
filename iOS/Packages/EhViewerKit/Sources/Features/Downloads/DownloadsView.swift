@@ -649,6 +649,7 @@ public struct DownloadsView: View {
     private let localGalleryLibrary: any LocalGalleryLibrary
     private let maintenance: any DownloadMaintenanceControlling
     private let readerConfiguration: ReaderConfiguration
+    private let onOpenGallery: (Gallery) -> Void
     private let onRead: (Gallery) -> Void
     @Binding private var pendingArchiveURL: URL?
 
@@ -675,6 +676,7 @@ public struct DownloadsView: View {
         localTagMaintenance: any LocalTagMaintenanceControlling,
         localGalleryLibrary: any LocalGalleryLibrary,
         readerConfiguration: ReaderConfiguration,
+        onOpenGallery: @escaping (Gallery) -> Void = { _ in },
         onRead: @escaping (Gallery) -> Void = { _ in },
         pendingArchiveURL: Binding<URL?> = .constant(nil)
     ) {
@@ -687,6 +689,7 @@ public struct DownloadsView: View {
         self.maintenance = maintenance
         self.localGalleryLibrary = localGalleryLibrary
         self.readerConfiguration = readerConfiguration
+        self.onOpenGallery = onOpenGallery
         self.onRead = onRead
         _pendingArchiveURL = pendingArchiveURL
     }
@@ -811,19 +814,14 @@ public struct DownloadsView: View {
                     labels: viewModel.labels,
                     isSelectionMode: isSelectionMode,
                     isSelected: selectedIDs.contains(item.id),
+                    isReordering: isReordering,
                     onToggleSelection: { toggleSelection(item.id) },
+                    onOpenGallery: { onOpenGallery(item.galleryForReading) },
+                    onRead: { onRead(item.galleryForReading) },
                     onSetLabel: { label in
                         Task { await viewModel.setLabel(label, for: [item.id]) }
                     }
                 )
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if isSelectionMode {
-                        toggleSelection(item.id)
-                    } else if !isReordering {
-                        onRead(item.galleryForReading)
-                    }
-                }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button("删除", systemImage: "trash", role: .destructive) {
                         pendingDeleteIDs = [item.id]
@@ -1099,7 +1097,10 @@ private struct DownloadManagementRow: View {
     let labels: [DownloadLabelRecord]
     let isSelectionMode: Bool
     let isSelected: Bool
+    let isReordering: Bool
     let onToggleSelection: () -> Void
+    let onOpenGallery: () -> Void
+    let onRead: () -> Void
     let onSetLabel: (String?) -> Void
 
     var body: some View {
@@ -1114,40 +1115,54 @@ private struct DownloadManagementRow: View {
                 .padding(.top, 3)
             }
 
-            thumbnail
+            Button(action: thumbnailAction) {
+                thumbnail
+            }
+            .buttonStyle(.plain)
+            .disabled(isReordering)
+            .accessibilityLabel(isSelectionMode ? "选择图库" : "打开图库详情")
+            .accessibilityHint(isSelectionMode ? "切换这个下载的选择状态" : "进入图库信息页面")
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: item.state.systemImage)
-                        .foregroundStyle(item.state.color)
-                    Text(item.info.title ?? item.info.titleJpn ?? "图库 #\(item.id)")
-                        .font(.headline)
-                        .lineLimit(2)
-                    Spacer(minLength: 4)
-                    Text(item.state.title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(item.state.color)
-                }
+            Button(action: contentAction) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: item.state.systemImage)
+                            .foregroundStyle(item.state.color)
+                        Text(item.info.title ?? item.info.titleJpn ?? "图库 #\(item.id)")
+                            .font(.headline)
+                            .lineLimit(2)
+                        Spacer(minLength: 4)
+                        Text(item.state.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(item.state.color)
+                    }
 
-                ProgressView(value: item.progress)
-                    .tint(item.state.color)
+                    ProgressView(value: item.progress)
+                        .tint(item.state.color)
 
-                metadata
+                    metadata
 
-                if !item.info.label.isNilOrEmpty || !displayTags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
-                            if let label = item.info.label, !label.isEmpty {
-                                tagChip(label, systemImage: "tag.fill")
-                            }
-                            ForEach(displayTags.prefix(3), id: \.self) { tag in
-                                tagChip(tag)
+                    if !item.info.label.isNilOrEmpty || !displayTags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 5) {
+                                if let label = item.info.label, !label.isEmpty {
+                                    tagChip(label, systemImage: "tag.fill")
+                                }
+                                ForEach(displayTags.prefix(3), id: \.self) { tag in
+                                    tagChip(tag)
+                                }
                             }
                         }
+                        .scrollClipDisabled()
                     }
-                    .scrollClipDisabled()
                 }
             }
+            .buttonStyle(.plain)
+            .disabled(isReordering)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .accessibilityLabel(isSelectionMode ? "选择图库" : "阅读图库")
+            .accessibilityHint(isSelectionMode ? "切换这个下载的选择状态" : "打开本地阅读器")
 
             Menu {
                 Button("不设置标签") { onSetLabel(nil) }
@@ -1163,7 +1178,22 @@ private struct DownloadManagementRow: View {
             .accessibilityLabel("设置标签")
         }
         .padding(.vertical, 7)
-        .accessibilityElement(children: .combine)
+    }
+
+    private func thumbnailAction() {
+        if isSelectionMode {
+            onToggleSelection()
+        } else if !isReordering {
+            onOpenGallery()
+        }
+    }
+
+    private func contentAction() {
+        if isSelectionMode {
+            onToggleSelection()
+        } else if !isReordering {
+            onRead()
+        }
     }
 
     @ViewBuilder

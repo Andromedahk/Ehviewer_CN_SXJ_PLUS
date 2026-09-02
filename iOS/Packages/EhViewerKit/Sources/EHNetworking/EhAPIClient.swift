@@ -9,6 +9,7 @@ public actor EhAPIClient {
     private let cache: URLCache
     private let cookieStore: CookieStore
     private let siteRouter: SiteRouter
+    private let userAgentProvider: @Sendable () -> String
     private var hostResolver: HostResolver
 
     public init(
@@ -19,6 +20,7 @@ public actor EhAPIClient {
         hostResolver: HostResolver? = nil,
         sessionConfiguration: URLSessionConfiguration? = nil,
         urlCache: URLCache? = nil,
+        userAgentProvider: @escaping @Sendable () -> String = { EHRequestHeaders.userAgent },
         logger: any AppLogger = NoopLogger()
     ) {
         self.configuration = configuration
@@ -26,6 +28,7 @@ public actor EhAPIClient {
         self.logger = logger
         self.cookieStore = cookieStore
         self.siteRouter = siteRouter
+        self.userAgentProvider = userAgentProvider
         self.hostResolver = hostResolver ?? HostResolver(
             configuration: advancedConfiguration.hostResolution
         )
@@ -351,7 +354,10 @@ public actor EhAPIClient {
             if shouldDiscardHostOverride(name) {
                 continue
             }
-            urlRequest.setValue(value, forHTTPHeaderField: name)
+            let resolvedValue = name.caseInsensitiveCompare("User-Agent") == .orderedSame
+                ? userAgentProvider()
+                : value
+            urlRequest.setValue(resolvedValue, forHTTPHeaderField: name)
         }
         for (name, value) in request.headers {
             if shouldDiscardHostOverride(name) {

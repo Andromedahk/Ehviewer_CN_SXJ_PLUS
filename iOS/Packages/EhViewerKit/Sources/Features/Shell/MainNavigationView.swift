@@ -327,6 +327,9 @@ public struct MainNavigationView: View {
             )
         case .home:
             galleryPage(source: .home)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    homeSearchButton
+                }
         case .subscriptions:
             if authentication.isSignedIn {
                 galleryPage(source: .subscriptions)
@@ -356,6 +359,7 @@ public struct MainNavigationView: View {
                 localTagMaintenance: localTagMaintenance,
                 localGalleryLibrary: localGalleryLibrary,
                 readerConfiguration: appSettings.readerConfiguration,
+                onOpenGallery: openGallery,
                 onRead: { gallery in
                     navigate(.reader(gallery: gallery, initialPage: nil))
                 },
@@ -401,6 +405,22 @@ public struct MainNavigationView: View {
                 navigate(.gallery(gid: gallery.gid, token: token))
             }
         )
+    }
+
+    private var homeSearchButton: some View {
+        Button {
+            selection = .search
+        } label: {
+            Label("搜索图库", systemImage: "magnifyingglass")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+        }
+        .buttonStyle(.borderedProminent)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .accessibilityHint("打开普通、高级和标签搜索")
     }
 
     @ViewBuilder

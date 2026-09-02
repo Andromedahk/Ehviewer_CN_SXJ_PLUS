@@ -47,6 +47,12 @@ public final class WKWebCookieStorage: WebCookieStorage {
 /// remains on the main actor; URLSession's store is thread-safe through `CookieStore`.
 @MainActor
 public final class WebCookieSynchronizer {
+    private static let identityCookieNames: Set<String> = [
+        EHIdentityCookie.memberID,
+        EHIdentityCookie.passHash,
+        EHIdentityCookie.igneous
+    ]
+
     private let cookieStore: CookieStore
 
     public init(cookieStore: CookieStore) {
@@ -109,6 +115,22 @@ public final class WebCookieSynchronizer {
         }
     }
 
+    /// Starts a new account login without discarding Cloudflare clearance and other first-party
+    /// browser state. Clearing every EH cookie here forces each presentation through a fresh
+    /// challenge and can prevent a managed challenge from completing.
+    public func removeIdentityCookies(
+        from webCookieStore: WKHTTPCookieStore = WKWebsiteDataStore.default().httpCookieStore
+    ) async {
+        await removeIdentityCookies(from: WKWebCookieStorage(webCookieStore))
+    }
+
+    public func removeIdentityCookies(from storage: any WebCookieStorage) async {
+        for cookie in await storage.allCookies()
+        where Self.isEHCookie(cookie) && Self.identityCookieNames.contains(cookie.name) {
+            await storage.deleteCookie(cookie)
+        }
+    }
+
     public func containsIdentityCookies(
         in webCookieStore: WKHTTPCookieStore = WKWebsiteDataStore.default().httpCookieStore
     ) async -> Bool {
@@ -139,23 +161,29 @@ public final class WebLoginCoordinator {
     private let authentication: AuthenticationSession
     private let synchronizer: WebCookieSynchronizer
     private let dataStore: WKWebsiteDataStore
+    private let updateUserAgent: @Sendable (String) async -> Void
 
     public init(
         authentication: AuthenticationSession,
         synchronizer: WebCookieSynchronizer,
-        dataStore: WKWebsiteDataStore = .default()
+        dataStore: WKWebsiteDataStore = .default(),
+        updateUserAgent: @escaping @Sendable (String) async -> Void = { _ in }
     ) {
         self.authentication = authentication
         self.synchronizer = synchronizer
         self.dataStore = dataStore
+        self.updateUserAgent = updateUserAgent
         signInURL = (try? SiteRouter.url(for: .signIn, site: .eHentai))
             ?? URL(string: "https://forums.e-hentai.org/index.php?act=Login")!
     }
 
     /// Starts a fresh WebView login while preserving the current URLSession session until a new
     /// session has successfully passed validation.
-    public func prepareForLogin() async {
-        await synchronizer.removeEHCookies(from: dataStore.httpCookieStore)
+    public func prepareForLogin(userAgent: String? = nil) async {
+        if let userAgent {
+            await updateUserAgent(userAgent)
+        }
+        await synchronizer.removeIdentityCookies(from: dataStore.httpCookieStore)
     }
 
     public func synchronizeFromSession() async {

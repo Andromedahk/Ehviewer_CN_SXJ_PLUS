@@ -51,6 +51,8 @@ public struct GalleryListView: View {
     private let emptyMessage: String
     private let canLoadMore: Bool
     private let isLoadingMore: Bool
+    private let paginationRequestID: String?
+    private let hasReachedPaginationEnd: Bool
     private let paginationError: AppError?
     private let allowsRefresh: Bool
     private let onRefresh: () async -> Void
@@ -67,6 +69,8 @@ public struct GalleryListView: View {
         emptyMessage: String = "下拉刷新，或换一个分类继续浏览。",
         canLoadMore: Bool = false,
         isLoadingMore: Bool = false,
+        paginationRequestID: String? = nil,
+        hasReachedPaginationEnd: Bool = false,
         paginationError: AppError? = nil,
         allowsRefresh: Bool = true,
         onRefresh: @escaping () async -> Void = {},
@@ -82,6 +86,8 @@ public struct GalleryListView: View {
         self.emptyMessage = emptyMessage
         self.canLoadMore = canLoadMore
         self.isLoadingMore = isLoadingMore
+        self.paginationRequestID = paginationRequestID
+        self.hasReachedPaginationEnd = hasReachedPaginationEnd
         self.paginationError = paginationError
         self.allowsRefresh = allowsRefresh
         self.onRefresh = onRefresh
@@ -191,32 +197,36 @@ public struct GalleryListView: View {
 
     @ViewBuilder
     private var paginationFooter: some View {
-        if isLoadingMore {
-            ProgressView(AppLocalization.string(.actionLoadingMore, locale: locale))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-        } else if let paginationError {
-            let presentation = ErrorPresenter.presentation(for: paginationError)
-            VStack(spacing: 8) {
-                Text(presentation.message)
+        Group {
+            if isLoadingMore {
+                ProgressView(AppLocalization.string(.actionLoadingMore, locale: locale))
+            } else if let paginationError {
+                let presentation = ErrorPresenter.presentation(for: paginationError)
+                VStack(spacing: 8) {
+                    Text(presentation.message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button(AppLocalization.string(.actionRetry, locale: locale)) {
+                        Task { await onLoadMore() }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            } else if hasReachedPaginationEnd {
+                Text("没有更多内容")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button(AppLocalization.string(.actionRetry, locale: locale)) {
-                    Task { await onLoadMore() }
-                }
-                .buttonStyle(.bordered)
+                    .foregroundStyle(.tertiary)
+            } else if canLoadMore {
+                ProgressView()
+                    .accessibilityLabel(AppLocalization.string(.actionLoadingMore, locale: locale))
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-        } else if canLoadMore {
-            ProgressView()
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .task {
-                    await onLoadMore()
-                }
-                .accessibilityLabel(AppLocalization.string(.actionLoadingMore, locale: locale))
+        }
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .task(id: paginationRequestID) {
+            guard paginationRequestID != nil,
+                  canLoadMore,
+                  paginationError == nil else { return }
+            await onLoadMore()
         }
     }
 }

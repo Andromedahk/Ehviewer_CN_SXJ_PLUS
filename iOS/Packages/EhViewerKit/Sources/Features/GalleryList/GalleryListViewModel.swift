@@ -17,6 +17,8 @@ public final class GalleryListViewModel: ObservableObject {
     @Published public private(set) var error: AppError?
     @Published public private(set) var paginationError: AppError?
     @Published public private(set) var hasNoWatchedTags = false
+    @Published public private(set) var hasReachedPaginationEnd = false
+    @Published public private(set) var paginationRequestID: String?
 
     private let repository: any GalleryListRepository
     private let imageSearchRequest: GalleryImageSearchRequest?
@@ -48,6 +50,10 @@ public final class GalleryListViewModel: ObservableObject {
             currentPage = restored.currentPage
             hasNoWatchedTags = restored.pageResult?.hasNoWatchedTags ?? false
             hasLoaded = true
+            paginationRequestID = Self.requestID(
+                for: restored.pageResult,
+                currentPage: restored.currentPage
+            )
         }
     }
 
@@ -76,7 +82,9 @@ public final class GalleryListViewModel: ObservableObject {
     }
 
     public var canLoadMore: Bool {
-        guard !isLoading, !isLoadingMore, let pageResult else { return false }
+        guard !isLoading, !isLoadingMore, !hasReachedPaginationEnd, let pageResult else {
+            return false
+        }
         if pageResult.pages < 0 {
             return pageResult.nextHref?.isEmpty == false
         }
@@ -135,6 +143,7 @@ public final class GalleryListViewModel: ObservableObject {
         isLoadingMore = true
         paginationError = nil
         let requestGeneration = generation
+        let previousGalleryCount = galleries.count
         do {
             let result = try await repository.fetchGalleries(
                 query: query,
@@ -143,8 +152,15 @@ public final class GalleryListViewModel: ObservableObject {
             )
             guard requestGeneration == generation else { return }
             appendUnique(result.galleries)
-            currentPage += 1
+            if case let .number(index) = target {
+                currentPage = index
+            } else {
+                currentPage += 1
+            }
             consume(result)
+            let appendedGalleryCount = galleries.count - previousGalleryCount
+            hasReachedPaginationEnd = appendedGalleryCount == 0
+                || !Self.resultHasMore(result, currentPage: currentPage)
             failedOperation = nil
         } catch {
             guard requestGeneration == generation else { return }
@@ -156,6 +172,11 @@ public final class GalleryListViewModel: ObservableObject {
         }
         if requestGeneration == generation {
             isLoadingMore = false
+            if paginationError == nil {
+                paginationRequestID = hasReachedPaginationEnd
+                    ? nil
+                    : Self.requestID(for: pageResult, currentPage: currentPage)
+            }
         }
     }
 
@@ -186,6 +207,8 @@ public final class GalleryListViewModel: ObservableObject {
         isLoadingMore = false
         error = nil
         paginationError = nil
+        hasReachedPaginationEnd = false
+        paginationRequestID = nil
         failedOperation = nil
         do {
             let result: GalleryListResult
@@ -221,6 +244,7 @@ public final class GalleryListViewModel: ObservableObject {
         }
         if requestGeneration == generation {
             isLoading = false
+            paginationRequestID = Self.requestID(for: pageResult, currentPage: currentPage)
         }
     }
 
@@ -231,6 +255,8 @@ public final class GalleryListViewModel: ObservableObject {
         isLoadingMore = false
         error = nil
         paginationError = nil
+        hasReachedPaginationEnd = false
+        paginationRequestID = nil
         failedOperation = nil
         do {
             let result = try await repository.fetchGalleries(
@@ -261,6 +287,7 @@ public final class GalleryListViewModel: ObservableObject {
         }
         if requestGeneration == generation {
             isLoading = false
+            paginationRequestID = Self.requestID(for: pageResult, currentPage: currentPage)
         }
     }
 
@@ -280,6 +307,29 @@ public final class GalleryListViewModel: ObservableObject {
     private static func unique(_ values: [Gallery]) -> [Gallery] {
         var known = Set<Int64>()
         return values.filter { known.insert($0.gid).inserted }
+    }
+
+    private static func resultHasMore(_ result: GalleryListResult, currentPage: Int) -> Bool {
+        if result.pages < 0 {
+            return result.nextHref?.isEmpty == false
+        }
+        return result.pages > currentPage + 1
+    }
+
+    private static func requestID(
+        for result: GalleryListResult?,
+        currentPage: Int
+    ) -> String? {
+        guard let result else { return nil }
+        if result.pages < 0 {
+            guard let href = result.nextHref, !href.isEmpty else { return nil }
+            return "cursor:\(href)"
+        }
+        guard result.pages > currentPage + 1 else { return nil }
+        let next = result.nextPage > currentPage
+            ? result.nextPage
+            : currentPage + 1
+        return "page:\(next)"
     }
 
     private static func map(_ error: any Error) -> AppError {

@@ -40,6 +40,8 @@ public struct GalleryBrowserView: View {
             emptyMessage: emptyMessage,
             canLoadMore: viewModel.canLoadMore,
             isLoadingMore: viewModel.isLoadingMore,
+            paginationRequestID: viewModel.paginationRequestID,
+            hasReachedPaginationEnd: viewModel.hasReachedPaginationEnd,
             paginationError: viewModel.paginationError,
             allowsRefresh: viewModel.allowsRefresh,
             onRefresh: { await viewModel.refresh() },

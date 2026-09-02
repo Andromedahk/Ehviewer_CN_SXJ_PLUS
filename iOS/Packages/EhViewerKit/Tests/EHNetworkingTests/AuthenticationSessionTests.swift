@@ -319,6 +319,33 @@ final class AuthenticationSessionTests: XCTestCase {
         XCTAssertTrue(remainingWebCookies.isEmpty)
     }
 
+    @MainActor
+    func testStartingWebLoginPreservesCloudflareClearanceButRemovesIdentity() async {
+        let webStorage = MemoryWebCookieStorage()
+        let synchronizer = WebCookieSynchronizer(cookieStore: makeCookieStore())
+        await webStorage.setCookie(NetworkCookie(
+            name: EHIdentityCookie.memberID,
+            value: "6254716",
+            domain: EHIdentityCookie.eHentaiDomain
+        ))
+        await webStorage.setCookie(NetworkCookie(
+            name: EHIdentityCookie.passHash,
+            value: validHash,
+            domain: EHIdentityCookie.forumsDomain
+        ))
+        await webStorage.setCookie(NetworkCookie(
+            name: "cf_clearance",
+            value: "keep-clearance",
+            domain: EHIdentityCookie.eHentaiDomain
+        ))
+
+        await synchronizer.removeIdentityCookies(from: webStorage)
+
+        let remaining = await synchronizer.cookies(from: webStorage)
+        XCTAssertEqual(remaining.map(\.name), ["cf_clearance"])
+        XCTAssertEqual(remaining.first?.value, "keep-clearance")
+    }
+
     private func makeCookieStore() -> CookieStore {
         let storage = HTTPCookieStorage.sharedCookieStorage(
             forGroupContainerIdentifier: "ehviewer-auth-tests-\(UUID().uuidString)"

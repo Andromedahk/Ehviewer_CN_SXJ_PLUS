@@ -21,7 +21,33 @@ final class GalleryListViewModelTests: XCTestCase {
         await viewModel.loadNext()
         XCTAssertEqual(viewModel.galleries.map(\.gid), [1, 2, 3])
         XCTAssertFalse(viewModel.canLoadMore)
+        XCTAssertTrue(viewModel.hasReachedPaginationEnd)
+        XCTAssertNil(viewModel.paginationRequestID)
         XCTAssertNil(viewModel.paginationError)
+    }
+
+    func testPaginationStopsWhenServerReturnsNoNewGalleries() async {
+        let unchangedCursor = "https://e-hentai.org/?next=2"
+        let repository = GalleryRepositoryStub(galleryResults: [
+            .success(result(gids: [1, 2], pages: -1, nextHref: unchangedCursor)),
+            .success(result(gids: [1, 2], pages: -1, nextHref: unchangedCursor))
+        ])
+        let viewModel = GalleryListViewModel(
+            query: GalleryListQuery(source: .home),
+            repository: repository
+        )
+
+        await viewModel.loadIfNeeded()
+        XCTAssertEqual(viewModel.paginationRequestID, "cursor:\(unchangedCursor)")
+        await viewModel.loadNext()
+        await viewModel.loadNext()
+
+        XCTAssertEqual(viewModel.galleries.map(\.gid), [1, 2])
+        XCTAssertTrue(viewModel.hasReachedPaginationEnd)
+        XCTAssertFalse(viewModel.canLoadMore)
+        XCTAssertNil(viewModel.paginationRequestID)
+        let requests = await repository.galleryRequests()
+        XCTAssertEqual(requests.count, 2)
     }
 
     func testCategorySelectionReloadsWithIncludedAndroidMask() async {

@@ -16,6 +16,36 @@ public enum EHRequestHeaders {
     ]
 }
 
+/// Keeps requests that reuse browser-issued cookies on the same User-Agent as the WebView that
+/// obtained them. Cloudflare binds clearance state to a stable browser environment, so changing
+/// this value between the interactive challenge and URLSession validation can cause a loop.
+public final class RequestUserAgentStore: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedValue: String
+
+    public init(initialValue: String = EHRequestHeaders.userAgent) {
+        storedValue = Self.normalized(initialValue) ?? EHRequestHeaders.userAgent
+    }
+
+    public var value: String {
+        lock.withLock { storedValue }
+    }
+
+    @discardableResult
+    public func update(_ userAgent: String) -> Bool {
+        guard let normalized = Self.normalized(userAgent) else { return false }
+        lock.withLock {
+            storedValue = normalized
+        }
+        return true
+    }
+
+    private static func normalized(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
 public struct RetryPolicy: Sendable, Equatable {
     /// Total attempts, including the first request.
     public let maximumAttempts: Int
