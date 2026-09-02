@@ -74,6 +74,27 @@ final class EHNetworkingTests: XCTestCase {
         XCTAssertEqual(URLProtocolStub.state.requests.count, 3)
     }
 
+    func testReliabilityWeakNetworkRetriesConnectionLossAndTimeoutThenCompletes() async throws {
+        URLProtocolStub.state.enqueue(StubbedResult(error: URLError(.networkConnectionLost)))
+        URLProtocolStub.state.enqueue(StubbedResult(error: URLError(.timedOut)))
+        URLProtocolStub.state.enqueue(StubbedResult(
+            statusCode: 200,
+            data: Data("recovered".utf8)
+        ))
+        let client = makeClient(retryPolicy: RetryPolicy(
+            maximumAttempts: 3,
+            initialDelaySeconds: 0,
+            maximumDelaySeconds: 0,
+            jitterRatio: 0
+        ))
+
+        let response = try await client.execute(NetworkRequest(url: testURL))
+
+        XCTAssertEqual(response.attemptCount, 3)
+        XCTAssertEqual(response.data, Data("recovered".utf8))
+        XCTAssertEqual(URLProtocolStub.state.requests.count, 3)
+    }
+
     func testNonIdempotentRequestDoesNotRetryWithoutExplicitOptIn() async {
         URLProtocolStub.state.enqueue(StubbedResult(statusCode: 500))
         URLProtocolStub.state.enqueue(StubbedResult(statusCode: 200))

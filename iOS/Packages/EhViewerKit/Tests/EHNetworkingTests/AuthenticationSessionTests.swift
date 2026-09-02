@@ -159,6 +159,39 @@ final class AuthenticationSessionTests: XCTestCase {
         XCTAssertEqual(restoredIdentity?.igneous, "panda-token")
     }
 
+    func testReliabilityExpiredCookieSignsOutAndClearsPersistedIdentity() async throws {
+        let cookieStore = makeCookieStore()
+        let secureStore = MemorySecureStore()
+        let settingsStore = MemorySettingsStore()
+        let validator = StubAuthenticationValidator(
+            eHentai: .authenticated,
+            exHentai: .authenticated
+        )
+        let session = AuthenticationSession(
+            cookieStore: cookieStore,
+            secureStore: secureStore,
+            settingsStore: settingsStore,
+            validator: validator
+        )
+        _ = try await session.signIn(with: IdentityCookies(
+            memberID: "6254716",
+            passHash: validHash,
+            igneous: "expired-token"
+        ))
+        await validator.set(eHentai: .requiresLogin, exHentai: .unavailable)
+
+        let restored = try await session.restore()
+        let restoredIdentity = await session.identityCookies()
+        let persistedMemberID = await secureStore.string(for: memberIDKey)
+        let persistedPassHash = await secureStore.string(for: passHashKey)
+
+        XCTAssertEqual(restored.state, .signedOut)
+        XCTAssertNil(restoredIdentity)
+        XCTAssertNil(persistedMemberID)
+        XCTAssertNil(persistedPassHash)
+        XCTAssertTrue(cookieStore.cookies(matchingDomains: EHIdentityCookie.domains).isEmpty)
+    }
+
     func testWebCookiesAreValidatedBeforeReplacingSessionAndExpandedAcrossDomains() async throws {
         let cookieStore = makeCookieStore()
         let session = AuthenticationSession(

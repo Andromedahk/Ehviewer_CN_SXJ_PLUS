@@ -185,7 +185,7 @@ public actor SMBStorageService: SMBStorageManaging, SMBDownloadStorageBackend {
 
         let files = try localOriginalFiles(in: originalsURL)
         guard !files.isEmpty else { throw AppError.file(.notFound) }
-        let stagingOriginals = SMBPath.join(journal.stagingPath, "originals")
+        let stagingOriginals = journal.stagingPath
         try await transport.ensureDirectory(at: stagingOriginals)
         try await transport.ensureDirectory(at: ".ehviewer-backup")
 
@@ -247,7 +247,11 @@ public actor SMBStorageService: SMBStorageManaging, SMBDownloadStorageBackend {
             profileStore: profileStore,
             pool: pool
         )
-        return try await transport.listFiles(relativeTo: "originals").compactMap { entry in
+        var entries = try await transport.listFiles(relativeTo: "")
+        if !Self.containsFlatImages(entries) {
+            entries = try await transport.listFiles(relativeTo: "originals")
+        }
+        return entries.compactMap { entry in
             let normalized = entry.relativePath.replacingOccurrences(of: "\\", with: "/")
             guard !normalized.contains("/"),
                   (try? GalleryResourcePath(normalized)) != nil,
@@ -279,10 +283,14 @@ public actor SMBStorageService: SMBStorageManaging, SMBDownloadStorageBackend {
             profileStore: profileStore,
             pool: pool
         )
-        return try await transport.readFile(
-            at: SMBPath.join("originals", safeName),
-            range: range
-        )
+        do {
+            return try await transport.readFile(at: safeName, range: range)
+        } catch let error as AppError where error == .file(.notFound) {
+            return try await transport.readFile(
+                at: SMBPath.join("originals", safeName),
+                range: range
+            )
+        }
     }
 
     func removeMigratedRemoteGallery(
@@ -320,8 +328,7 @@ public actor SMBStorageService: SMBStorageManaging, SMBDownloadStorageBackend {
             )
             return entries.count
         } catch let error as AppError where error == .file(.notFound) {
-            // The gallery directory exists but has no originals directory yet: this is a valid
-            // count of zero and should be reported as a page-count mismatch, not an unreadable NAS.
+            // The gallery directory exists but has no readable source images yet.
             return 0
         }
     }
@@ -449,7 +456,12 @@ public actor SMBStorageService: SMBStorageManaging, SMBDownloadStorageBackend {
             profileID: profileID,
             directoryName: safeDirectory
         )
-        let entries = try await transport.listFiles(relativeTo: "originals")
+        var sourceRoot = ""
+        var entries = try await transport.listFiles(relativeTo: sourceRoot)
+        if !Self.containsFlatImages(entries) {
+            sourceRoot = "originals"
+            entries = try await transport.listFiles(relativeTo: sourceRoot)
+        }
         let oneBased = index + 1
         guard let entry = entries.first(where: { entry in
             let name = URL(fileURLWithPath: entry.relativePath).lastPathComponent
@@ -458,7 +470,7 @@ public actor SMBStorageService: SMBStorageManaging, SMBDownloadStorageBackend {
                     URL(fileURLWithPath: name).pathExtension.lowercased()
                 )
         }) else { return nil }
-        let relativePath = SMBPath.join("originals", entry.relativePath)
+        let relativePath = SMBPath.join(sourceRoot, entry.relativePath)
         let data = try await transport.readFile(at: relativePath, range: nil)
         guard !data.isEmpty else { throw AppError.file(.corrupt) }
         let fileExtension = URL(fileURLWithPath: entry.relativePath).pathExtension.lowercased()
@@ -559,10 +571,20 @@ public actor SMBStorageService: SMBStorageManaging, SMBDownloadStorageBackend {
         let reader = SMBGalleryStorageReader(
             profileID: "\(profileID):\(directoryName)",
             transport: cache,
-            roots: try SMBResourceRoots()
+            roots: try SMBResourceRoots(originals: "")
         )
         await galleryStorage.register(reader)
         return cache
+    }
+
+    private static func containsFlatImages(_ entries: [SMBResourceEntry]) -> Bool {
+        entries.contains { entry in
+            let normalized = entry.relativePath.replacingOccurrences(of: "\\", with: "/")
+            return !normalized.contains("/")
+                && supportedImageExtensions.contains(
+                    URL(fileURLWithPath: normalized).pathExtension.lowercased()
+                )
+        }
     }
 
     private func recoverPromotionIfNeeded(

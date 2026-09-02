@@ -66,6 +66,7 @@ public protocol GalleryDownloadControlling: Sendable {
     func updates() async -> AsyncStream<[GalleryDownloadSnapshot]>
     func performBackgroundMaintenance() async -> Bool
     func suspendScheduling() async
+    func resumeScheduling() async
 }
 
 public extension GalleryDownloadControlling {
@@ -169,6 +170,8 @@ struct DownloadPageCheckpoint: Codable, Equatable, Sendable {
 
 struct GalleryDownloadCheckpoint: Codable, Equatable, Sendable {
     var gallery: Gallery
+    /// Stable physical folder binding. Optional so version-1 queues from older builds still decode.
+    var directoryName: String? = nil
     var phase: GalleryDownloadPhase
     var priority: Int
     var prefersOriginalImage: Bool

@@ -335,7 +335,7 @@ final class ReaderCollectionViewController: UIViewController,
     private func makeLayout() -> UICollectionViewFlowLayout {
         let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = direction.isVertical ? .vertical : .horizontal
-        layout.minimumLineSpacing = displayMode == .paged ? 0 : 8
+        layout.minimumLineSpacing = ReaderLayoutPolicy.pageSpacing(displayMode: displayMode)
         layout.minimumInteritemSpacing = 0
         layout.sectionInset = .zero
         return layout

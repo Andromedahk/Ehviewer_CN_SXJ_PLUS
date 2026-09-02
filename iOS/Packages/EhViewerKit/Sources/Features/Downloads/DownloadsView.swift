@@ -171,6 +171,17 @@ struct DownloadListItem: Identifiable, Equatable, Sendable {
         return min(1, max(0, Double(completedPages) / Double(totalPages)))
     }
 
+    /// The persisted DOWNLOADS row intentionally contains only list metadata. The live download
+    /// checkpoint owns the page count used to bootstrap ReaderCore, so prefer it when available.
+    var galleryForReading: Gallery {
+        var gallery = snapshot?.gallery ?? info.gallery
+        if gallery.token?.isEmpty != false { gallery.token = info.token }
+        if gallery.title?.isEmpty != false { gallery.title = info.title }
+        if gallery.titleJpn?.isEmpty != false { gallery.titleJpn = info.titleJpn }
+        gallery.pages = max(gallery.pages, totalPages)
+        return gallery
+    }
+
     var searchableText: String {
         [
             String(id),
@@ -638,6 +649,7 @@ public struct DownloadsView: View {
     private let localGalleryLibrary: any LocalGalleryLibrary
     private let maintenance: any DownloadMaintenanceControlling
     private let readerConfiguration: ReaderConfiguration
+    private let onRead: (Gallery) -> Void
     @Binding private var pendingArchiveURL: URL?
 
     @StateObject private var viewModel: DownloadManagementViewModel
@@ -663,6 +675,7 @@ public struct DownloadsView: View {
         localTagMaintenance: any LocalTagMaintenanceControlling,
         localGalleryLibrary: any LocalGalleryLibrary,
         readerConfiguration: ReaderConfiguration,
+        onRead: @escaping (Gallery) -> Void = { _ in },
         pendingArchiveURL: Binding<URL?> = .constant(nil)
     ) {
         _viewModel = StateObject(wrappedValue: DownloadManagementViewModel(
@@ -674,6 +687,7 @@ public struct DownloadsView: View {
         self.maintenance = maintenance
         self.localGalleryLibrary = localGalleryLibrary
         self.readerConfiguration = readerConfiguration
+        self.onRead = onRead
         _pendingArchiveURL = pendingArchiveURL
     }
 
@@ -804,7 +818,11 @@ public struct DownloadsView: View {
                 )
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    if isSelectionMode { toggleSelection(item.id) }
+                    if isSelectionMode {
+                        toggleSelection(item.id)
+                    } else if !isReordering {
+                        onRead(item.galleryForReading)
+                    }
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button("删除", systemImage: "trash", role: .destructive) {

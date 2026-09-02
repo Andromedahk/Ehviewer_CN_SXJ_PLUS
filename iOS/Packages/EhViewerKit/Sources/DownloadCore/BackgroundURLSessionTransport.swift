@@ -5,6 +5,9 @@ import FoundationNetworking
 
 public struct BackgroundTransferJob: Codable, Equatable, Sendable {
     public let galleryID: Int64
+    /// Physical gallery folder captured when the system-owned task is created.
+    /// Optional for task descriptions written by older builds.
+    public let directoryName: String?
     public let pageIndex: Int
     public let attempt: Int
     public let sourceURL: URL
@@ -12,12 +15,14 @@ public struct BackgroundTransferJob: Codable, Equatable, Sendable {
 
     public init(
         galleryID: Int64,
+        directoryName: String? = nil,
         pageIndex: Int,
         attempt: Int,
         sourceURL: URL,
         permitsRedirect: Bool
     ) {
         self.galleryID = galleryID
+        self.directoryName = directoryName
         self.pageIndex = pageIndex
         self.attempt = attempt
         self.sourceURL = sourceURL

@@ -2,6 +2,9 @@ import XCTest
 import Database
 import Domain
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#endif
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -87,13 +90,13 @@ final class DownloadCoreTests: XCTestCase {
         XCTAssertEqual(originalPreferences, [true, true, true])
         XCTAssertEqual(finalPeak, 2)
         XCTAssertTrue(FileManager.default.fileExists(
-            atPath: root.appendingPathComponent("101/originals/00000001.jpg").path
+            atPath: root.appendingPathComponent("101-Gallery 101/00000001.jpg").path
         ))
         XCTAssertTrue(FileManager.default.fileExists(
-            atPath: root.appendingPathComponent("101/originals/00000003.jpg").path
+            atPath: root.appendingPathComponent("101-Gallery 101/00000003.jpg").path
         ))
         XCTAssertTrue(FileManager.default.fileExists(
-            atPath: root.appendingPathComponent("101/metadata/gallery.ehviewer").path
+            atPath: root.appendingPathComponent("101-Gallery 101/metadata/gallery.ehviewer").path
         ))
     }
 
@@ -123,9 +126,9 @@ final class DownloadCoreTests: XCTestCase {
 
         let commitRequests = await smbStorage.commitRequests()
         XCTAssertEqual(commitRequests.map(\.profileID), ["home-nas"])
-        XCTAssertEqual(commitRequests.map(\.directoryName), ["111"])
+        XCTAssertEqual(commitRequests.map(\.directoryName), ["111-Gallery 111"])
         XCTAssertFalse(FileManager.default.fileExists(
-            atPath: root.appendingPathComponent("111/originals/00000001.jpg").path
+            atPath: root.appendingPathComponent("111-Gallery 111/00000001.jpg").path
         ))
 
         let remotePage = try await coordinator.pageForReading(
@@ -205,14 +208,16 @@ final class DownloadCoreTests: XCTestCase {
         try await transport.complete(taskIdentifier: task)
         try await eventually { await coordinator.snapshots().first?.phase == .finished }
         XCTAssertTrue(FileManager.default.fileExists(
-            atPath: root.appendingPathComponent("505/originals/00000001.jpg").path
+            atPath: root.appendingPathComponent("505-Gallery 505/00000001.jpg").path
         ))
 
         try await coordinator.delete(gid: 505)
 
         let remainingSnapshots = await coordinator.snapshots()
         XCTAssertTrue(remainingSnapshots.isEmpty)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("505").path))
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: root.appendingPathComponent("505-Gallery 505").path
+        ))
         let activeCount = await transport.activeCount
         XCTAssertEqual(activeCount, 0)
     }
@@ -391,7 +396,7 @@ final class DownloadCoreTests: XCTestCase {
         XCTAssertNil(cachedPage)
         XCTAssertEqual(resolvedIndexes, [1])
         XCTAssertTrue(FileManager.default.fileExists(
-            atPath: root.appendingPathComponent("707/originals/00000001.jpg").path
+            atPath: root.appendingPathComponent("707-Gallery 707/00000001.jpg").path
         ))
 
         let taskIdentifiers = await transport.activeTaskIdentifiers()
@@ -466,7 +471,7 @@ final class DownloadCoreTests: XCTestCase {
         XCTAssertEqual(result.changedCount, 1)
         XCTAssertEqual(restored?.title, value.title)
         XCTAssertEqual(restored?.state, .waiting)
-        XCTAssertEqual(binding?.directoryName, "901")
+        XCTAssertEqual(binding?.directoryName, "901-Gallery 901")
         XCTAssertEqual(result.report.count(.missingDownloadItem), 0)
     }
 
@@ -489,7 +494,7 @@ final class DownloadCoreTests: XCTestCase {
         let store = SQLiteDataStore(writer: DatabaseWriter())
         try await store.upsertDirectoryBinding(DownloadDirectoryBinding(
             gid: gid,
-            directoryName: String(gid)
+            directoryName: "906-Gallery 906"
         ))
         let coordinator = DownloadCoordinator(
             repository: store,
@@ -500,7 +505,7 @@ final class DownloadCoreTests: XCTestCase {
 
         try await coordinator.applyStorageMigrationBinding(
             gid: gid,
-            directoryName: String(gid),
+            directoryName: "906-Gallery 906",
             smbProfileID: "home-nas"
         )
         var binding = try await store.directoryBinding(gid: gid)
@@ -512,14 +517,16 @@ final class DownloadCoreTests: XCTestCase {
         XCTAssertEqual(checkpoint?.phase, .finished)
         var manifest = try JSONDecoder().decode(
             GalleryStorageBindingManifest.self,
-            from: Data(contentsOf: root.appendingPathComponent("906/metadata/.storage.json"))
+            from: Data(contentsOf: root.appendingPathComponent(
+                "906-Gallery 906/metadata/.storage.json"
+            ))
         )
         XCTAssertEqual(manifest.storageType, DownloadDirectoryBinding.smbStorageType)
         XCTAssertEqual(manifest.profileID, "home-nas")
 
         try await coordinator.applyStorageMigrationBinding(
             gid: gid,
-            directoryName: String(gid),
+            directoryName: "906-Gallery 906",
             smbProfileID: nil
         )
         binding = try await store.directoryBinding(gid: gid)
@@ -531,7 +538,9 @@ final class DownloadCoreTests: XCTestCase {
         XCTAssertEqual(checkpoint?.phase, .finished)
         manifest = try JSONDecoder().decode(
             GalleryStorageBindingManifest.self,
-            from: Data(contentsOf: root.appendingPathComponent("906/metadata/.storage.json"))
+            from: Data(contentsOf: root.appendingPathComponent(
+                "906-Gallery 906/metadata/.storage.json"
+            ))
         )
         XCTAssertEqual(manifest.storageType, DownloadDirectoryBinding.localStorageType)
         XCTAssertNil(manifest.profileID)
@@ -593,7 +602,9 @@ final class DownloadCoreTests: XCTestCase {
         XCTAssertEqual(binding?.storageProfileID, "home-nas")
         let manifest = try JSONDecoder().decode(
             GalleryStorageBindingManifest.self,
-            from: Data(contentsOf: root.appendingPathComponent("907/metadata/.storage.json"))
+            from: Data(contentsOf: root.appendingPathComponent(
+                "907-Gallery 907/metadata/.storage.json"
+            ))
         )
         XCTAssertEqual(manifest.storageType, DownloadDirectoryBinding.smbStorageType)
         XCTAssertEqual(manifest.profileID, "home-nas")
@@ -644,7 +655,9 @@ final class DownloadCoreTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? AppError, .file(.notWritable))
         }
-        XCTAssertTrue(FileManager.default.fileExists(atPath: pageURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: root.appendingPathComponent("908/00000001.jpg").path
+        ))
         let retainedDownload = try await store.download(gid: gid)
         let retainedBinding = try await store.directoryBinding(gid: gid)
         XCTAssertNotNil(retainedDownload)
@@ -783,11 +796,10 @@ final class DownloadCoreTests: XCTestCase {
         let repairedBinding = try await store.directoryBinding(gid: gid)
 
         XCTAssertEqual(result.changedCount, 1)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
         XCTAssertTrue(FileManager.default.fileExists(
-            atPath: root.appendingPathComponent("904/metadata/gallery.ehviewer").path
+            atPath: legacy.appendingPathComponent("metadata/gallery.ehviewer").path
         ))
-        XCTAssertEqual(repairedBinding?.directoryName, "904")
+        XCTAssertEqual(repairedBinding?.directoryName, "904-old-title")
     }
 
     func testMaintenanceFinishesJournaledCleanupAfterRestart() async throws {
@@ -820,6 +832,85 @@ final class DownloadCoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(
             atPath: root.appendingPathComponent(".MaintenanceTrash").path
         ))
+    }
+
+    func testReliabilityBackgroundSuspensionDoesNotStartForegroundPreparation() async throws {
+        let root = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transport = BackgroundTransportStub(stagingRoot: root.appendingPathComponent("Staging"))
+        let coordinator = DownloadCoordinator(
+            pageNetwork: DownloadNetworkStub(pageCount: 2),
+            rootURL: root,
+            transport: transport
+        )
+        await coordinator.apply(configuration: DownloadConfiguration(maxConcurrentTasks: 1))
+        try await coordinator.enqueue(gallery: gallery(gid: 9_001, pages: 2))
+        try await eventually { await transport.startedCount == 1 }
+
+        await coordinator.suspendScheduling()
+        let firstIdentifiers = await transport.activeTaskIdentifiers()
+        let firstIdentifier = try XCTUnwrap(firstIdentifiers.first)
+        try await transport.complete(taskIdentifier: firstIdentifier)
+        try await eventually {
+            await coordinator.snapshots().first?.completedPages == 1
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        let suspendedStartCount = await transport.startedCount
+        let suspendedActiveCount = await transport.activeCount
+        XCTAssertEqual(suspendedStartCount, 1)
+        XCTAssertEqual(suspendedActiveCount, 0)
+
+        await coordinator.resumeScheduling()
+        try await eventually { await transport.startedCount == 2 }
+        let secondIdentifiers = await transport.activeTaskIdentifiers()
+        let secondIdentifier = try XCTUnwrap(secondIdentifiers.first)
+        try await transport.complete(taskIdentifier: secondIdentifier)
+        try await eventually { await coordinator.snapshots().first?.phase == .finished }
+    }
+
+    func testReliabilityUltraLargeGalleryBoundsConcurrencyAndMemoryPeak() async throws {
+        #if canImport(Darwin)
+        let root = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let pageCount = 12_000
+        let transport = BackgroundTransportStub(stagingRoot: root.appendingPathComponent("Staging"))
+        let coordinator = DownloadCoordinator(
+            pageNetwork: DownloadNetworkStub(pageCount: pageCount),
+            rootURL: root,
+            transport: transport
+        )
+        await coordinator.apply(configuration: DownloadConfiguration(maxConcurrentTasks: 3))
+        let sampler = PeakResidentMemorySampler()
+        await sampler.sample()
+        let samplingTask = Task {
+            while !Task.isCancelled {
+                await sampler.sample()
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+        }
+
+        try await coordinator.enqueue(gallery: gallery(gid: 9_002, pages: pageCount))
+        try await eventually(timeout: 5) { await transport.startedCount == 3 }
+        await sampler.sample()
+        samplingTask.cancel()
+        await samplingTask.value
+
+        let snapshots = await coordinator.snapshots()
+        let memoryDelta = await sampler.peakDelta
+        let peakActiveCount = await transport.peakActiveCount
+        print("RELIABILITY_METRIC ultra_large_gallery_pages=\(pageCount) peak_rss_delta_bytes=\(memoryDelta)")
+        XCTAssertEqual(snapshots.first?.totalPages, pageCount)
+        XCTAssertEqual(peakActiveCount, 3)
+        XCTAssertLessThan(
+            memoryDelta,
+            256 * 1_024 * 1_024,
+            "12,000-page queue must stay below the 256 MiB incremental footprint budget"
+        )
+
+        try await coordinator.delete(gid: 9_002)
+        #else
+        throw XCTSkip("Resident-memory sampling requires Darwin task_info")
+        #endif
     }
 
     private func gallery(gid: Int64, pages: Int) -> Gallery {
@@ -855,6 +946,39 @@ final class DownloadCoreTests: XCTestCase {
         )
     }
 }
+
+#if canImport(Darwin)
+private actor PeakResidentMemorySampler {
+    private let baseline = currentResidentMemoryBytes()
+    private var peak: UInt64 = 0
+
+    func sample() {
+        peak = max(peak, currentResidentMemoryBytes())
+    }
+
+    var peakDelta: UInt64 {
+        peak > baseline ? peak - baseline : 0
+    }
+}
+
+private func currentResidentMemoryBytes() -> UInt64 {
+    var information = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(
+        MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size
+    )
+    let result = withUnsafeMutablePointer(to: &information) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(
+                mach_task_self_,
+                task_flavor_t(TASK_VM_INFO),
+                $0,
+                &count
+            )
+        }
+    }
+    return result == KERN_SUCCESS ? UInt64(information.phys_footprint) : 0
+}
+#endif
 
 private actor DownloadNetworkStub: ReaderPageNetwork {
     private let pageCount: Int

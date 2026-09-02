@@ -653,15 +653,14 @@ public actor StorageMigrationCoordinator: StorageMigrationControlling {
     ) throws -> URL {
         let directoryName = try validatedDirectoryName(gallery.directoryName)
         let directory = localDownloadRoot.appendingPathComponent(directoryName, isDirectory: true)
-        let originals = directory.appendingPathComponent("originals", isDirectory: true)
         if createsIfNeeded {
             do {
-                try fileManager.createDirectory(at: originals, withIntermediateDirectories: true)
+                try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             } catch {
                 throw AppError.file(.notWritable)
             }
         }
-        return originals
+        return directory
     }
 
     private func localImageFiles(at originals: URL, gid: Int64) throws -> [URL] {

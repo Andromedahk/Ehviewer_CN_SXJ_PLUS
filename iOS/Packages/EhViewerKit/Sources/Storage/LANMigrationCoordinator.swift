@@ -914,11 +914,11 @@ public actor LANMigrationCoordinator: LANMigrationControlling {
             .appendingPathComponent(directoryName, isDirectory: true)
         let extensionName = URL(fileURLWithPath: legacyName).pathExtension.lowercased()
         let imageExtensions = Set(["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif"])
-        let namespace = imageExtensions.contains(extensionName) && !legacyName.contains("/")
-            ? "originals" : "metadata"
-        let target = galleryRoot
-            .appendingPathComponent(namespace, isDirectory: true)
-            .appendingPathComponent(legacyName, isDirectory: false)
+        let isFlatImage = imageExtensions.contains(extensionName) && !legacyName.contains("/")
+        let targetRoot = isFlatImage
+            ? galleryRoot
+            : galleryRoot.appendingPathComponent("metadata", isDirectory: true)
+        let target = targetRoot.appendingPathComponent(legacyName, isDirectory: false)
             .standardizedFileURL
         guard target.path.hasPrefix(galleryRoot.path + "/") else {
             throw LANMigrationProtocolError.invalidPath

@@ -31,6 +31,7 @@ actor GalleryDownloadFileStore {
     private let maintenanceJournalURL: URL
     private let maintenanceTrashRoot: URL
     private let fileManager: FileManager
+    private var directoryNamesByGID: [Int64: String] = [:]
 
     init(rootURL: URL, fileManager: FileManager = .default) throws {
         self.rootURL = rootURL.standardizedFileURL
@@ -140,12 +141,41 @@ actor GalleryDownloadFileStore {
         }.sorted { $0.directoryName.localizedStandardCompare($1.directoryName) == .orderedAscending }
     }
 
-    /// Converts an Android/legacy directory name and flat page layout into the canonical iOS
-    /// layout. Existing canonical files always win, making replay safe after interruption.
-    func normalizeDirectory(_ entry: GalleryDownloadDiskEntry, gid: Int64) throws -> String {
-        guard gid >= 0 else { throw AppError.file(.invalidFormat) }
+    /// Ensures a gallery uses the Android-compatible `<gid>-<title>` directory and a flat image
+    /// layout. Older `gid/originals` downloads are migrated in place before any new write.
+    func prepareGallery(
+        _ gallery: Gallery,
+        preferredDirectoryName: String? = nil,
+        migratesLegacyName: Bool = true
+    ) throws -> String {
+        guard gallery.gid >= 0 else { throw AppError.file(.invalidFormat) }
+        let generatedName = GalleryDownloadDirectoryNaming.directoryName(for: gallery)
+        let preferred = preferredDirectoryName.flatMap {
+            Self.isGalleryDirectoryName($0, gid: gallery.gid)
+                && (!migratesLegacyName || $0 != String(gallery.gid))
+                ? $0 : nil
+        }
+        let canonicalName = preferred ?? generatedName
+        let canonical = try directChild(named: canonicalName)
+        if !fileManager.fileExists(atPath: canonical.path),
+           let legacy = existingGalleryDirectory(gid: gallery.gid, excluding: canonicalName) {
+            do {
+                try fileManager.moveItem(at: legacy, to: canonical)
+            } catch {
+                throw AppError.file(.notWritable)
+            }
+        }
+        try normalizeDirectoryContents(at: canonical)
+        directoryNamesByGID[gallery.gid] = canonicalName
+        return canonicalName
+    }
+
+    func normalizeDirectory(_ entry: GalleryDownloadDiskEntry, gallery: Gallery) throws -> String {
+        guard gallery.gid >= 0 else { throw AppError.file(.invalidFormat) }
+        let generatedName = GalleryDownloadDirectoryNaming.directoryName(for: gallery)
+        let canonicalName = entry.directoryName == String(gallery.gid)
+            ? generatedName : entry.directoryName
         var directory = try directChild(named: entry.directoryName)
-        let canonicalName = String(gid)
         let canonical = try directChild(named: canonicalName)
         if entry.directoryName != canonicalName {
             guard !fileManager.fileExists(atPath: canonical.path) else {
@@ -159,11 +189,40 @@ actor GalleryDownloadFileStore {
             }
         }
 
-        let originals = directory.appendingPathComponent("originals", isDirectory: true)
+        try normalizeDirectoryContents(at: directory)
+        directoryNamesByGID[gallery.gid] = canonicalName
+        return canonicalName
+    }
+
+    private func normalizeDirectoryContents(at directory: URL) throws {
+        let legacyOriginals = directory.appendingPathComponent("originals", isDirectory: true)
         let metadata = directory.appendingPathComponent("metadata", isDirectory: true)
         do {
-            try fileManager.createDirectory(at: originals, withIntermediateDirectories: true)
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             try fileManager.createDirectory(at: metadata, withIntermediateDirectories: true)
+            if fileManager.fileExists(atPath: legacyOriginals.path) {
+                let legacyFiles = try fileManager.contentsOfDirectory(
+                    at: legacyOriginals,
+                    includingPropertiesForKeys: [.isRegularFileKey],
+                    options: [.skipsHiddenFiles]
+                )
+                for source in legacyFiles where Self.supportedExtensions.contains(
+                    source.pathExtension.lowercased()
+                ) {
+                    let destination = directory.appendingPathComponent(source.lastPathComponent)
+                    if !fileManager.fileExists(atPath: destination.path) {
+                        try fileManager.moveItem(at: source, to: destination)
+                    } else if try Data(contentsOf: source, options: [.mappedIfSafe])
+                        == Data(contentsOf: destination, options: [.mappedIfSafe]) {
+                        try fileManager.removeItem(at: source)
+                    } else {
+                        throw AppError.file(.conflict)
+                    }
+                }
+                if (try fileManager.contentsOfDirectory(atPath: legacyOriginals.path)).isEmpty {
+                    try fileManager.removeItem(at: legacyOriginals)
+                }
+            }
             let children = try fileManager.contentsOfDirectory(
                 at: directory,
                 includingPropertiesForKeys: [.isRegularFileKey],
@@ -176,10 +235,10 @@ actor GalleryDownloadFileStore {
                 if Self.supportedExtensions.contains(fileExtension),
                    let oneBased = Int(child.deletingPathExtension().lastPathComponent),
                    oneBased > 0 {
-                    let destination = originals.appendingPathComponent(
+                    let destination = directory.appendingPathComponent(
                         Self.pageFileName(index: oneBased - 1, fileExtension: fileExtension)
                     )
-                    if !fileManager.fileExists(atPath: destination.path) {
+                    if child != destination, !fileManager.fileExists(atPath: destination.path) {
                         try fileManager.moveItem(at: child, to: destination)
                     }
                 } else if child.lastPathComponent == ".ehviewer"
@@ -197,9 +256,9 @@ actor GalleryDownloadFileStore {
                 try fileManager.moveItem(at: hiddenLegacyMetadata, to: canonicalMetadata)
             }
         } catch {
+            if let error = error as? AppError { throw error }
             throw AppError.file(.notWritable)
         }
-        return canonicalName
     }
 
     /// Permanently clears directories only after an atomic journal records every target. If the
@@ -238,12 +297,18 @@ actor GalleryDownloadFileStore {
         let originals = originalsDirectory(gid)
         guard fileManager.fileExists(atPath: originals.path) else { return }
         do {
-            for url in try fileManager.contentsOfDirectory(
-                at: originals,
-                includingPropertiesForKeys: [.isRegularFileKey],
-                options: [.skipsHiddenFiles]
-            ) where Self.supportedExtensions.contains(url.pathExtension.lowercased()) {
-                try fileManager.removeItem(at: url)
+            let roots = [
+                originals,
+                originals.appendingPathComponent("originals", isDirectory: true)
+            ]
+            for root in roots where fileManager.fileExists(atPath: root.path) {
+                for url in try fileManager.contentsOfDirectory(
+                    at: root,
+                    includingPropertiesForKeys: [.isRegularFileKey],
+                    options: [.skipsHiddenFiles]
+                ) where Self.supportedExtensions.contains(url.pathExtension.lowercased()) {
+                    try fileManager.removeItem(at: url)
+                }
             }
         } catch {
             throw AppError.file(.notWritable)
@@ -324,6 +389,7 @@ actor GalleryDownloadFileStore {
             stagedURL: stagedURL,
             job: BackgroundTransferJob(
                 galleryID: gallery.gid,
+                directoryName: resolvedDirectoryName(gallery.gid),
                 pageIndex: index,
                 attempt: 0,
                 sourceURL: sourceURL,
@@ -390,7 +456,14 @@ actor GalleryDownloadFileStore {
             mimeType: response.mimeType,
             fallbackURL: response.finalURL ?? job.sourceURL
         )
-        let originals = originalsDirectory(job.galleryID)
+        let originals: URL
+        if let directoryName = job.directoryName,
+           Self.isGalleryDirectoryName(directoryName, gid: job.galleryID) {
+            directoryNamesByGID[job.galleryID] = directoryName
+            originals = try directChild(named: directoryName)
+        } else {
+            originals = originalsDirectory(job.galleryID)
+        }
         do {
             try fileManager.createDirectory(at: originals, withIntermediateDirectories: true)
             let destination = originals.appendingPathComponent(
@@ -525,9 +598,7 @@ actor GalleryDownloadFileStore {
 
     func deleteGallery(gid: Int64) throws {
         guard gid >= 0 else { throw AppError.file(.invalidFormat) }
-        let candidate = rootURL
-            .appendingPathComponent(String(gid), isDirectory: true)
-            .standardizedFileURL
+        let candidate = try directChild(named: resolvedDirectoryName(gid))
         let rootPath = rootURL.standardizedFileURL.path
         guard candidate.path == rootPath || candidate.path.hasPrefix(rootPath + "/") else {
             throw AppError.file(.notWritable)
@@ -535,12 +606,13 @@ actor GalleryDownloadFileStore {
         guard fileManager.fileExists(atPath: candidate.path) else { return }
         do {
             try fileManager.removeItem(at: candidate)
+            directoryNamesByGID.removeValue(forKey: gid)
         } catch {
             throw AppError.file(.notWritable)
         }
     }
 
-    func galleryDirectoryName(_ gid: Int64) -> String { String(gid) }
+    func galleryDirectoryName(_ gid: Int64) -> String { resolvedDirectoryName(gid) }
 
     private func diskEntry(at directory: URL) -> GalleryDownloadDiskEntry {
         let name = directory.lastPathComponent
@@ -569,9 +641,10 @@ actor GalleryDownloadFileStore {
             metadataState = .missing
         }
 
-        let canonicalOriginals = directory.appendingPathComponent("originals", isDirectory: true)
-        let imageRoot = fileManager.fileExists(atPath: canonicalOriginals.path)
-            ? canonicalOriginals : directory
+        let legacyOriginals = directory.appendingPathComponent("originals", isDirectory: true)
+        let flatImages = imageFiles(in: directory)
+        let imageRoot = !flatImages.isEmpty || !fileManager.fileExists(atPath: legacyOriginals.path)
+            ? directory : legacyOriginals
         let images = (try? fileManager.contentsOfDirectory(
             at: imageRoot,
             includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
@@ -642,6 +715,12 @@ actor GalleryDownloadFileStore {
         return gid
     }
 
+    private static func isGalleryDirectoryName(_ name: String, gid: Int64) -> Bool {
+        guard let parsed = self.gid(fromDirectoryName: name), parsed == gid else { return false }
+        return !name.isEmpty && name != "." && name != ".."
+            && !name.contains("/") && !name.contains("\\")
+    }
+
     private struct MaintenanceJournal: Codable {
         static let currentVersion = 1
 
@@ -655,15 +734,47 @@ actor GalleryDownloadFileStore {
     }
 
     private func originalsDirectory(_ gid: Int64) -> URL {
-        rootURL
-            .appendingPathComponent(String(gid), isDirectory: true)
-            .appendingPathComponent("originals", isDirectory: true)
+        rootURL.appendingPathComponent(resolvedDirectoryName(gid), isDirectory: true)
     }
 
     private func metadataDirectory(_ gid: Int64) -> URL {
         rootURL
-            .appendingPathComponent(String(gid), isDirectory: true)
+            .appendingPathComponent(resolvedDirectoryName(gid), isDirectory: true)
             .appendingPathComponent("metadata", isDirectory: true)
+    }
+
+    private func resolvedDirectoryName(_ gid: Int64) -> String {
+        if let bound = directoryNamesByGID[gid] { return bound }
+        if let existing = existingGalleryDirectory(gid: gid) {
+            return existing.lastPathComponent
+        }
+        return String(gid)
+    }
+
+    private func existingGalleryDirectory(gid: Int64, excluding name: String? = nil) -> URL? {
+        guard let urls = try? fileManager.contentsOfDirectory(
+            at: rootURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else { return nil }
+        return urls.filter { url in
+            url.lastPathComponent != name
+                && Self.gid(fromDirectoryName: url.lastPathComponent) == gid
+                && (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }.max {
+            $0.lastPathComponent.count < $1.lastPathComponent.count
+        }
+    }
+
+    private func imageFiles(in directory: URL) -> [URL] {
+        (try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ))?.filter {
+            Self.supportedExtensions.contains($0.pathExtension.lowercased())
+                && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        } ?? []
     }
 
     private static func pageFileName(index: Int, fileExtension: String) -> String {

@@ -40,6 +40,22 @@ public enum ReaderUIDirection: String, CaseIterable, Codable, Hashable, Sendable
     public var isVertical: Bool { self == .vertical }
 }
 
+public enum ReaderLayoutPolicy {
+    /// Vertical reading is always a continuous page stream. Horizontal directions still honor
+    /// the reader's explicit paged/continuous selection.
+    public static func displayMode(
+        requested: ReaderDisplayMode,
+        direction: ReaderUIDirection
+    ) -> ReaderDisplayMode {
+        direction.isVertical ? .continuous : requested
+    }
+
+    /// The collection view is black, so this gap becomes a stable separator between pages.
+    public static func pageSpacing(displayMode: ReaderDisplayMode) -> CGFloat {
+        displayMode == .continuous ? 8 : 0
+    }
+}
+
 public enum ReaderUIScaling: String, CaseIterable, Codable, Hashable, Sendable {
     case fitWidth
     case fitHeight

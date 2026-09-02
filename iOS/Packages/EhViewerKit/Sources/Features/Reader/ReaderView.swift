@@ -135,7 +135,10 @@ private struct ReaderSessionScreen: View {
             if let snapshot = model.snapshot {
                 ReaderUIKitContainer(
                     snapshot: snapshot,
-                    displayMode: displayMode,
+                    displayMode: ReaderLayoutPolicy.displayMode(
+                        requested: displayMode,
+                        direction: direction
+                    ),
                     direction: direction,
                     scaling: ReaderUIScaling(configurationValue: configuration.scaling),
                     startPosition: ReaderUIStartPosition(
@@ -173,9 +176,13 @@ private struct ReaderSessionScreen: View {
         .toolbar {
             ToolbarItemGroup(placement: .automatic) {
                 Menu {
-                    Picker("列表模式", selection: $displayMode) {
-                        ForEach(ReaderDisplayMode.allCases, id: \.self) { mode in
-                            Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                    if direction.isVertical {
+                        Label("纵向连续分页", systemImage: ReaderDisplayMode.continuous.systemImage)
+                    } else {
+                        Picker("列表模式", selection: $displayMode) {
+                            ForEach(ReaderDisplayMode.allCases, id: \.self) { mode in
+                                Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                            }
                         }
                     }
                     Picker("阅读方向", selection: $direction) {

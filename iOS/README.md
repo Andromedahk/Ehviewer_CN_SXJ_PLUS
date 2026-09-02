@@ -8,13 +8,14 @@
 - [iOS 平台与架构决策](Docs/平台与架构决策.md)：最低系统、设备范围、分发/成人内容边界、后台与 Files 策略，以及模块、并发和错误规范。
 - [SQLite 数据层](Docs/SQLite数据层.md)：Android v8 表映射、迁移、事务和并发边界。
 - [SMB 技术验证与接入](Docs/SMB技术验证与接入.md)：原生 SMB2/3 客户端选型、凭据边界、连接池、缓存、下载提交、双向迁移、完整性修复与真机验收清单。
+- [构建与发布检查表](Docs/发布检查表.md)：版本、自动测试、Ad Hoc 内部包、签名 Secret、变更记录和发布门禁。
 - 应用外壳：启动恢复、网页登录/Cookie 登录路由、游客模式、iPhone/iPad 主导航、浅色/深色/纯黑主题、首页/订阅/热门/排行榜真实业务、图库列表/网格组件和统一错误占位页。
 - 基础设置：主题、标题/列表、缩略图、语言、阅读、下载、SMB 存储、代理、Hosts、DoH 和网络连接参数表单；设置通过 SettingsStore 持久化，SMB 密码只进入 Keychain，网络配置由 EHNetworking 校验并可重建 URLSession。
 - 多语言与无障碍：Features 资源包包含 Android 对应的 10 个界面语言、分类颜色/图标映射和带来源校验元数据的标签翻译种子；常用导航、设置、分类、标签与图库卡片支持本地化、VoiceOver、Dynamic Type 和浅色/深色/纯黑外观。
 - ReaderCore：按 SpiderQueen/SpiderDen 语义实现逐页状态机、预览 Token/show key 获取、缓存优先、流式下载、失败重试、取消防陈旧回调、方向预读和 `.ehviewer` 阅读进度恢复。
 - DownloadCore：使用 Background URLSession 和 BGProcessingTask 管理图库下载；支持持久化队列、1/3/5/7 并发、单项/全部暂停继续、断点续传、有限自动重试、原图/普通图选择，以及冷启动后与系统任务对账。选择 SMB 时先完成本地下载，再经可恢复日志上传远端暂存目录并原子提交；下载页还可恢复遗失列表项、检查无效完成项、修复目录绑定，并以可续跑日志安全清理冗余目录。SMB 维护页支持本地与 NAS 逐画廊双向迁移、NAS 完整性检查和持久化删除队列；删除时先记录任务再清理本地，远端目录移入 `DEL`，离线后由网络恢复、BGProcessingTask 或下次启动继续。本地完成画廊还可逐个流式写入 Files 可见 ZIP，任务支持进度、暂停/取消、重启恢复、文件名清理和写入前剩余空间检查。
 - 阅读器 UI：以 SwiftUI 路由承载 UIKit `UICollectionView`/`UIScrollView`，支持分页与连续模式、左右/上下方向、捏合与双击缩放、五种开页锚点、快速跳页和旋转保持；全屏、亮度、常亮、时钟、电量、页码及后台预览遮罩均由阅读器生命周期管理。图片通过 ImageIO 解码及视口降采样，不移植 Android OpenGL 路径。
-- `EhViewer.xcodeproj`：基于以上决策创建的 Xcode 工程；SQLite v8 数据层、基础 URLSession 会话层、高级网络策略、登录/Cookie 会话，以及列表、首页、详情、图片页、账户与交互解析器已实现，其余业务模块仍在迁移中。
+- `EhViewer.xcodeproj`：基于以上决策创建的 Xcode 工程；包含 Debug、Release 和 Internal（Ad Hoc）配置。GitHub Actions 自动运行 Swift Package/Xcode 测试；手动或 `ios-v*` 标签流程使用 CI Secret 临时 Keychain 生成签名内部 IPA，仓库不保存证书或 Profile。
 
 已确定的基线：iOS/iPadOS 17.0，iPhone + iPad Universal App，Swift 6、SwiftUI、SQLite、URLSession、Background URLSession、Keychain、LocalAuthentication、BackgroundTasks、UniformTypeIdentifiers。
 
@@ -51,7 +52,7 @@ iOS/
 ├── EhViewer.xcodeproj/             # AppShell App Target + AppShellTests
 ├── AppShell/                       # SwiftUI 入口、组合根、Info.plist、OSLog 实现
 ├── AppShellTests/                  # Xcode 单元测试 Target
-├── Configurations/                 # Base / Debug / Release xcconfig
+├── Configurations/                 # Base / Debug / Release / Internal / Version xcconfig
 └── Packages/EhViewerKit/
     ├── Package.swift
     ├── Sources/                    # Domain、Database、EHNetworking、ReaderCore、DownloadCore、Storage、Features
@@ -66,6 +67,7 @@ iOS/
 - `Domain` 不依赖其他项目模块；基础设施模块只向下依赖 `Domain`
 - `Features` 只依赖 `Domain`、`ReaderCore` 和 `DownloadCore`
 - Debug / Release 配置已拆分到 `Configurations/`
+- `Internal` 配置只用于封闭 Ad Hoc QA；版本号统一由 `Configurations/Version.xcconfig` 管理，`Scripts/validate-release.sh` 在 CI 中执行发布前检查
 - `UIFileSharingEnabled` 与 `LSSupportsOpeningDocumentsInPlace` 已按平台决策写入 Info.plist
 
 ## 应用外壳
@@ -102,4 +104,6 @@ xcodebuild -project iOS/EhViewer.xcodeproj \
   CODE_SIGNING_ALLOWED=NO test
 ```
 
-CI 会执行 Package 测试和 Xcode 模拟器测试；解析器回归样本位于 `Packages/EhViewerKit/Tests/EHNetworkingTests/Resources/Fixtures/Parser/`。
+GitHub Actions 工作流位于 `.github/workflows/ios.yml` 与 `.github/workflows/ios-internal.yml`：普通推送/PR 自动测试；手动触发或 `ios-v<version>` 标签触发签名 Ad Hoc 内部包。签名 Secret 和 Profile 配置见 [构建与发布检查表](Docs/发布检查表.md)。
+
+CI 会执行 Package 测试、Xcode 模拟器测试和 `Internal` 无签名编译；解析器回归样本位于 `Packages/EhViewerKit/Tests/EHNetworkingTests/Resources/Fixtures/Parser/`。

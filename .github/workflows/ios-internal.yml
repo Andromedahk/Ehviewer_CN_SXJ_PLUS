@@ -1,0 +1,274 @@
+name: iOS Internal Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Marketing version; leave empty to use Version.xcconfig"
+        required: false
+        type: string
+        default: ""
+      build_number:
+        description: "Build number; leave empty to use Version.xcconfig"
+        required: false
+        type: string
+        default: ""
+  push:
+    tags:
+      - "ios-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-internal-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: macos-14
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      build: ${{ steps.metadata.outputs.build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve and validate release metadata
+        id: metadata
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+          BUILD_INPUT: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+
+          config_version="$(awk -F= '$1 ~ /^[[:space:]]*MARKETING_VERSION[[:space:]]*$/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' iOS/Configurations/Version.xcconfig)"
+          config_build="$(awk -F= '$1 ~ /^[[:space:]]*CURRENT_PROJECT_VERSION[[:space:]]*$/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' iOS/Configurations/Version.xcconfig)"
+          version="$VERSION_INPUT"
+          build="$BUILD_INPUT"
+
+          if [[ -z "$version" && "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#ios-v}"
+          fi
+          version="${version:-$config_version}"
+          build="${build:-$config_build}"
+
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "$version" != "${GITHUB_REF_NAME#ios-v}" ]]; then
+            echo "::error::The tag version and release version do not match."
+            exit 1
+          fi
+
+          bash iOS/Scripts/validate-release.sh "$version" "$build"
+          {
+            echo "version=$version"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: prepare
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Package tests
+        run: swift test --package-path iOS/Packages/EhViewerKit --parallel
+
+      - name: Xcode tests
+        run: |
+          simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ && $0 !~ /unavailable/ {print $2; exit}')"
+          [[ -n "$simulator_id" ]] || { echo "::error::No available iPhone simulator found."; exit 1; }
+          xcodebuild \
+            -project iOS/EhViewer.xcodeproj \
+            -scheme EhViewer \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$simulator_id" \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            -resultBundlePath "$RUNNER_TEMP/EhViewer.xcresult" \
+            test
+
+  archive:
+    needs: [prepare, test]
+    runs-on: macos-14
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+      APPLE_PROVISIONING_PROFILE_NAME: ${{ secrets.APPLE_PROVISIONING_PROFILE_NAME }}
+      APPLE_SHARE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_SHARE_PROVISIONING_PROFILE_BASE64 }}
+      APPLE_SHARE_PROVISIONING_PROFILE_NAME: ${{ secrets.APPLE_SHARE_PROVISIONING_PROFILE_NAME }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check signing secrets
+        run: |
+          set -euo pipefail
+          for secret_name in \
+            APPLE_TEAM_ID \
+            APPLE_CERTIFICATE_BASE64 \
+            APPLE_CERTIFICATE_PASSWORD \
+            APPLE_PROVISIONING_PROFILE_BASE64 \
+            APPLE_PROVISIONING_PROFILE_NAME \
+            APPLE_SHARE_PROVISIONING_PROFILE_BASE64 \
+            APPLE_SHARE_PROVISIONING_PROFILE_NAME \
+            KEYCHAIN_PASSWORD; do
+            if [[ -z "${!secret_name:-}" ]]; then
+              echo "::error::Missing GitHub Secret: $secret_name"
+              exit 1
+            fi
+          done
+
+      - name: Import Apple distribution certificate
+        run: |
+          set -euo pipefail
+          keychain_path="$RUNNER_TEMP/ehviewer-build.keychain-db"
+          certificate_path="$RUNNER_TEMP/apple-distribution.p12"
+          printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 -D > "$certificate_path"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
+          security import "$certificate_path" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$keychain_path"
+          security set-key-partition-list \
+            -S apple-tool:,apple: \
+            -s -k "$KEYCHAIN_PASSWORD" "$keychain_path"
+          security list-keychains -d user -s "$keychain_path"
+          security default-keychain -s "$keychain_path"
+
+      - name: Install provisioning profiles
+        env:
+          APP_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          APP_PROFILE_NAME: ${{ secrets.APPLE_PROVISIONING_PROFILE_NAME }}
+          SHARE_PROFILE_BASE64: ${{ secrets.APPLE_SHARE_PROVISIONING_PROFILE_BASE64 }}
+          SHARE_PROFILE_NAME: ${{ secrets.APPLE_SHARE_PROVISIONING_PROFILE_NAME }}
+        run: |
+          set -euo pipefail
+          profile_directory="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$profile_directory"
+
+          install_profile() {
+            encoded_profile="$1"
+            expected_name="$2"
+            profile_stem="$3"
+            profile_path="$RUNNER_TEMP/$profile_stem.mobileprovision"
+            profile_plist="$RUNNER_TEMP/$profile_stem.plist"
+            printf '%s' "$encoded_profile" | base64 -D > "$profile_path"
+            security cms -D -i "$profile_path" > "$profile_plist"
+            profile_uuid="$(/usr/libexec/PlistBuddy -c 'Print:UUID' "$profile_plist")"
+            profile_name="$(/usr/libexec/PlistBuddy -c 'Print:Name' "$profile_plist")"
+            [[ "$profile_name" == "$expected_name" ]] || {
+              echo "::error::Provisioning profile name does not match its GitHub Secret."
+              exit 1
+            }
+            cp "$profile_path" "$profile_directory/$profile_uuid.mobileprovision"
+          }
+
+          install_profile "$APP_PROFILE_BASE64" "$APP_PROFILE_NAME" app
+          install_profile "$SHARE_PROFILE_BASE64" "$SHARE_PROFILE_NAME" share
+
+      - name: Create export options
+        env:
+          APP_PROFILE_NAME: ${{ secrets.APPLE_PROVISIONING_PROFILE_NAME }}
+          SHARE_PROFILE_NAME: ${{ secrets.APPLE_SHARE_PROVISIONING_PROFILE_NAME }}
+        run: |
+          set -euo pipefail
+          export_options="$RUNNER_TEMP/ExportOptions.plist"
+          cat > "$export_options" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>compileBitcode</key>
+            <false/>
+            <key>method</key>
+            <string>ad-hoc</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>org.ehviewer.ios</key>
+              <string>$APP_PROFILE_NAME</string>
+              <key>org.ehviewer.ios.share</key>
+              <string>$SHARE_PROFILE_NAME</string>
+            </dict>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>stripSwiftSymbols</key>
+            <true/>
+            <key>teamID</key>
+            <string>$APPLE_TEAM_ID</string>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$export_options"
+
+      - name: Archive signed internal build
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
+          APP_PROFILE_NAME: ${{ secrets.APPLE_PROVISIONING_PROFILE_NAME }}
+          SHARE_PROFILE_NAME: ${{ secrets.APPLE_SHARE_PROVISIONING_PROFILE_NAME }}
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project iOS/EhViewer.xcodeproj \
+            -scheme EhViewer \
+            -configuration Internal \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/EhViewer.xcarchive" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            APP_PROVISIONING_PROFILE_SPECIFIER="$APP_PROFILE_NAME" \
+            SHARE_PROVISIONING_PROFILE_SPECIFIER="$SHARE_PROFILE_NAME" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution"
+
+      - name: Export internal IPA and checksums
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
+        run: |
+          set -euo pipefail
+          export_directory="$RUNNER_TEMP/EhViewerExport"
+          mkdir -p "$export_directory"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/EhViewer.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$export_directory"
+
+          ipa_path="$(find "$export_directory" -maxdepth 1 -type f -name '*.ipa' -print -quit)"
+          [[ -n "$ipa_path" ]] || { echo "::error::No IPA was exported."; exit 1; }
+          shasum -a 256 "$ipa_path" > "$export_directory/SHA256SUMS.txt"
+          printf '{"version":"%s","build":"%s","channel":"internal-ad-hoc"}\n' \
+            "$VERSION" "$BUILD_NUMBER" > "$export_directory/build-metadata.json"
+
+          if [[ -d "$RUNNER_TEMP/EhViewer.xcarchive/dSYMs" ]]; then
+            ditto -c -k --sequesterRsrc --keepParent \
+              "$RUNNER_TEMP/EhViewer.xcarchive/dSYMs" \
+              "$export_directory/EhViewer.dSYM.zip"
+          fi
+
+      - name: Upload internal release artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EhViewer-iOS-internal-${{ needs.prepare.outputs.version }}-${{ needs.prepare.outputs.build }}
+          path: ${{ runner.temp }}/EhViewerExport
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Remove temporary signing material
+        if: always()
+        run: |
+          keychain_path="$RUNNER_TEMP/ehviewer-build.keychain-db"
+          security delete-keychain "$keychain_path" 2>/dev/null || true
+          rm -f \
+            "$RUNNER_TEMP/apple-distribution.p12" \
+            "$RUNNER_TEMP/app.mobileprovision" \
+            "$RUNNER_TEMP/share.mobileprovision" \
+            "$RUNNER_TEMP/app.plist" \
+            "$RUNNER_TEMP/share.plist"

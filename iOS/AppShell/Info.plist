@@ -111,6 +111,10 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- A modern launch-screen declaration opts the app out of legacy iPhone
+	     compatibility/letterbox sizing on every current display class. -->
+	<key>UILaunchScreen</key>
+	<dict/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>UIFileSharingEnabled</key>

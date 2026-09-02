@@ -356,6 +356,9 @@ public struct MainNavigationView: View {
                 localTagMaintenance: localTagMaintenance,
                 localGalleryLibrary: localGalleryLibrary,
                 readerConfiguration: appSettings.readerConfiguration,
+                onRead: { gallery in
+                    navigate(.reader(gallery: gallery, initialPage: nil))
+                },
                 pendingArchiveURL: $pendingArchiveURL
             )
         case .settings:

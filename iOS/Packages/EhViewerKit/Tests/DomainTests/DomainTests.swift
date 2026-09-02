@@ -105,4 +105,21 @@ final class DomainTests: XCTestCase {
 
         XCTAssertEqual(error, .network(.timeout))
     }
+
+    func testGalleryDownloadDirectoryNameUsesGIDTitleAndFilesystemSafeLength() {
+        var gallery = Gallery(gid: 42)
+        gallery.title = "  A/B:C*D?\"<E>|\u{0001}  "
+
+        let name = GalleryDownloadDirectoryNaming.directoryName(for: gallery)
+
+        XCTAssertEqual(name, "42-ABCDE")
+        XCTAssertFalse(name.contains("/"))
+        XCTAssertLessThanOrEqual(name.utf8.count, 255)
+
+        gallery.title = String(repeating: "画廊", count: 200)
+        XCTAssertLessThanOrEqual(
+            GalleryDownloadDirectoryNaming.directoryName(for: gallery).utf8.count,
+            255
+        )
+    }
 }

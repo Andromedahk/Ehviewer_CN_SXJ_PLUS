@@ -411,7 +411,7 @@ final class DatabaseTests: XCTestCase {
         XCTAssertEqual(Set(favorites.map(\.gid)).count, 100)
     }
 
-    func testMigratesAndroidVersionSixWithoutLosingRows() async throws {
+    func testReliabilityDatabaseUpgradeFromAndroidV6PreservesRowsAndBindings() async throws {
         let url = try makeTemporaryDatabaseURL()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         try createVersionSixDatabase(at: url)

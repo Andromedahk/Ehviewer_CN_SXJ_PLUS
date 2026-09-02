@@ -43,6 +43,22 @@ final class FeaturesTests: XCTestCase {
             ),
             CGSize(width: 1_600, height: 800)
         )
+        XCTAssertEqual(
+            ReaderLayoutPolicy.displayMode(requested: .paged, direction: .vertical),
+            .continuous
+        )
+        XCTAssertEqual(
+            ReaderLayoutPolicy.displayMode(requested: .paged, direction: .rightToLeft),
+            .paged
+        )
+        XCTAssertEqual(
+            ReaderLayoutPolicy.pageSpacing(displayMode: .continuous),
+            8
+        )
+        XCTAssertEqual(
+            ReaderLayoutPolicy.pageSpacing(displayMode: .paged),
+            0
+        )
         XCTAssertEqual(ReaderViewportPolicy.clampedPage(-10, pageCount: 12), 0)
         XCTAssertEqual(ReaderViewportPolicy.clampedPage(99, pageCount: 12), 11)
         XCTAssertEqual(ReaderUIStartPosition(configurationValue: "bottomLeft"), .bottomLeft)

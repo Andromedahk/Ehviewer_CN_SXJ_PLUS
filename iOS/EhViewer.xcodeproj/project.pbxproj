@@ -40,6 +40,7 @@
 		100000000000000000000064 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		100000000000000000000065 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		100000000000000000000066 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+		100000000000000000000075 /* Internal.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Internal.xcconfig; sourceTree = "<group>"; };
 		100000000000000000000067 /* AppShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellTests.swift; sourceTree = "<group>"; };
 		100000000000000000000068 /* EhViewerKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper.swiftpm; path = EhViewerKit; sourceTree = "<group>"; };
 		100000000000000000000069 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
@@ -129,6 +130,7 @@
 				100000000000000000000069 /* Base.xcconfig */,
 				100000000000000000000065 /* Debug.xcconfig */,
 				100000000000000000000066 /* Release.xcconfig */,
+				100000000000000000000075 /* Internal.xcconfig */,
 			);
 			path = Configurations;
 			sourceTree = "<group>";
@@ -408,6 +410,21 @@
 			};
 			name = Release;
 		};
+		100000000000000000000026 /* Internal */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000075 /* Internal.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_ENTITLEMENTS = AppShell/EhViewer.entitlements;
+				INFOPLIST_FILE = AppShell/Info.plist;
+				PROVISIONING_PROFILE_SPECIFIER = "$(APP_PROVISIONING_PROFILE_SPECIFIER)";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Internal;
+		};
 		100000000000000000000022 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 100000000000000000000065 /* Debug.xcconfig */;
@@ -431,6 +448,18 @@
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/EhViewer.app/EhViewer";
 			};
 			name = Release;
+		};
+		100000000000000000000027 /* Internal */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000075 /* Internal.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = org.ehviewer.ios.tests;
+				PRODUCT_NAME = EhViewerTests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/EhViewer.app/EhViewer";
+			};
+			name = Internal;
 		};
 		100000000000000000000024 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -462,6 +491,22 @@
 			};
 			name = Release;
 		};
+		100000000000000000000028 /* Internal */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000075 /* Internal.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = AppShell/ShareExtension/ShareExtension.entitlements;
+				INFOPLIST_FILE = AppShell/ShareExtension/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = org.ehviewer.ios.share;
+				PRODUCT_NAME = EhViewerShare;
+				PROVISIONING_PROFILE_SPECIFIER = "$(SHARE_PROVISIONING_PROFILE_SPECIFIER)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Internal;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -470,6 +515,7 @@
 			buildConfigurations = (
 				100000000000000000000020 /* Debug */,
 				100000000000000000000021 /* Release */,
+				100000000000000000000026 /* Internal */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -479,6 +525,7 @@
 			buildConfigurations = (
 				100000000000000000000020 /* Debug */,
 				100000000000000000000021 /* Release */,
+				100000000000000000000026 /* Internal */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -488,6 +535,7 @@
 			buildConfigurations = (
 				100000000000000000000022 /* Debug */,
 				100000000000000000000023 /* Release */,
+				100000000000000000000027 /* Internal */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -497,6 +545,7 @@
 			buildConfigurations = (
 				100000000000000000000024 /* Debug */,
 				100000000000000000000025 /* Release */,
+				100000000000000000000028 /* Internal */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

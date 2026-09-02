@@ -83,7 +83,7 @@ final class LocalGalleryArchiveTests: XCTestCase {
         XCTAssertTrue(leftovers.isEmpty)
     }
 
-    func testRejectsQueueBeforeWritingWhenRemainingSpaceIsInsufficient() async throws {
+    func testReliabilityDiskFullRejectsQueueBeforeWritingAndLeavesNoArchive() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try seedGallery(
@@ -263,9 +263,7 @@ final class LocalGalleryArchiveTests: XCTestCase {
         directory: String,
         files: [String: Data]
     ) throws {
-        let originals = root
-            .appendingPathComponent(directory, isDirectory: true)
-            .appendingPathComponent("originals", isDirectory: true)
+        let originals = root.appendingPathComponent(directory, isDirectory: true)
         try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
         for (name, data) in files {
             try data.write(to: originals.appendingPathComponent(name))

@@ -1,15 +1,30 @@
-name: iOS Skeleton
+name: iOS CI
 
 on:
   push:
+    branches:
+      - iOS
+      - main
     paths:
       - "iOS/**"
       - ".github/workflows/ios.yml"
+      - ".github/workflows/ios-internal.yml"
   pull_request:
+    branches:
+      - iOS
+      - main
     paths:
       - "iOS/**"
       - ".github/workflows/ios.yml"
+      - ".github/workflows/ios-internal.yml"
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -18,16 +33,42 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate release metadata
+        run: bash iOS/Scripts/validate-release.sh
+
       - name: Package tests
-        run: swift test --package-path iOS/Packages/EhViewerKit
+        run: swift test --package-path iOS/Packages/EhViewerKit --parallel
 
       - name: Xcode tests
+        run: |
+          simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ && $0 !~ /unavailable/ {print $2; exit}')"
+          [[ -n "$simulator_id" ]] || { echo "::error::No available iPhone simulator found."; exit 1; }
+          xcodebuild \
+            -project iOS/EhViewer.xcodeproj \
+            -scheme EhViewer \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$simulator_id" \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            -resultBundlePath "$RUNNER_TEMP/EhViewer.xcresult" \
+            test
+
+      - name: Internal simulator build
         run: |
           xcodebuild \
             -project iOS/EhViewer.xcodeproj \
             -scheme EhViewer \
             -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 15' \
-            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Internal \
             CODE_SIGNING_ALLOWED=NO \
-            test
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EhViewer-ios-test-results
+          path: ${{ runner.temp }}/EhViewer.xcresult
+          if-no-files-found: ignore

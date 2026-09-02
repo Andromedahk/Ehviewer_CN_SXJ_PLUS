@@ -75,8 +75,8 @@ final class SMBStorageBackendTests: XCTestCase {
         ))
 
         let remoteFiles = await fixture.server.files()
-        XCTAssertEqual(remoteFiles["EhViewer/42/originals/00000001.jpg"], first)
-        XCTAssertEqual(remoteFiles["EhViewer/42/originals/00000002.png"], second)
+        XCTAssertEqual(remoteFiles["EhViewer/42/00000001.jpg"], first)
+        XCTAssertEqual(remoteFiles["EhViewer/42/00000002.png"], second)
         XCTAssertNil(remoteFiles["EhViewer/42/originals/obsolete.jpg"])
         XCTAssertFalse(remoteFiles.keys.contains { $0.contains(".ehviewer-staging") })
         XCTAssertFalse(remoteFiles.keys.contains { $0.contains(".ehviewer-backup") })
@@ -156,12 +156,43 @@ final class SMBStorageBackendTests: XCTestCase {
         XCTAssertEqual(bodyReadCount, 1)
     }
 
+    func testReliabilitySMBDisconnectDoesNotPoisonCacheAndReconnects() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let profile = try await saveMigrationProfile(fixture: fixture)
+        let page = Data("reconnected-page".utf8)
+        await fixture.server.seedFile(
+            "EhViewer/55/originals/00000001.jpg",
+            data: page
+        )
+        await fixture.server.failNextRead(with: .network(.connectionLost))
+
+        let recovered = try await fixture.service.page(
+            galleryID: 55,
+            directoryName: "55",
+            profileID: profile.id,
+            index: 0
+        )
+        XCTAssertEqual(recovered?.data, page)
+        XCTAssertEqual(recovered?.origin, .smb)
+        let sessionCountAfterReconnect = await fixture.factory.makeCount()
+        XCTAssertGreaterThanOrEqual(sessionCountAfterReconnect, 3)
+
+        let cached = try await fixture.service.page(
+            galleryID: 55,
+            directoryName: "55",
+            profileID: profile.id,
+            index: 0
+        )
+        XCTAssertEqual(cached?.data, page)
+    }
+
     func testStorageMigrationMovesBothDirectionsAndRepeatedRunIsIdempotent() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let profile = try await saveMigrationProfile(fixture: fixture)
         let downloadsRoot = fixture.root.appendingPathComponent("Downloads", isDirectory: true)
-        let originals = downloadsRoot.appendingPathComponent("100/originals", isDirectory: true)
+        let originals = downloadsRoot.appendingPathComponent("100", isDirectory: true)
         try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
         let page = Data("migration-page".utf8)
         try page.write(to: originals.appendingPathComponent("00000001.jpg"))
@@ -182,7 +213,7 @@ final class SMBStorageBackendTests: XCTestCase {
         try await migration.start(toSMB)
         try await eventually { await migration.snapshot()?.state == .completed }
         let uploadedFiles = await fixture.server.files()
-        XCTAssertEqual(uploadedFiles["EhViewer/100/originals/00000001.jpg"], page)
+        XCTAssertEqual(uploadedFiles["EhViewer/100/00000001.jpg"], page)
         XCTAssertFalse(FileManager.default.fileExists(
             atPath: originals.appendingPathComponent("00000001.jpg").path
         ))
@@ -203,7 +234,7 @@ final class SMBStorageBackendTests: XCTestCase {
             page
         )
         let filesAfterDownload = await fixture.server.files()
-        XCTAssertNil(filesAfterDownload["EhViewer/100/originals/00000001.jpg"])
+        XCTAssertNil(filesAfterDownload["EhViewer/100/00000001.jpg"])
         let localBinding = await repository.binding(gid: 100)
         XCTAssertEqual(localBinding?.storageType, DownloadDirectoryBinding.localStorageType)
         XCTAssertNil(localBinding?.storageProfileID)
@@ -219,7 +250,7 @@ final class SMBStorageBackendTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let profile = try await saveMigrationProfile(fixture: fixture)
         let downloadsRoot = fixture.root.appendingPathComponent("Downloads", isDirectory: true)
-        let validOriginals = downloadsRoot.appendingPathComponent("202/originals", isDirectory: true)
+        let validOriginals = downloadsRoot.appendingPathComponent("202", isDirectory: true)
         try FileManager.default.createDirectory(
             at: validOriginals,
             withIntermediateDirectories: true
@@ -261,7 +292,7 @@ final class SMBStorageBackendTests: XCTestCase {
         XCTAssertEqual(snapshot.galleries.first(where: { $0.gid == 201 })?.state, .skipped)
         XCTAssertEqual(snapshot.galleries.first(where: { $0.gid == 202 })?.state, .completed)
         let remoteFiles = await fixture.server.files()
-        XCTAssertEqual(remoteFiles["EhViewer/202/originals/00000001.jpg"], Data("valid".utf8))
+        XCTAssertEqual(remoteFiles["EhViewer/202/00000001.jpg"], Data("valid".utf8))
     }
 
     func testStorageMigrationAutomaticallySkipsInvalidGalleryAndContinues() async throws {
@@ -269,7 +300,7 @@ final class SMBStorageBackendTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let profile = try await saveMigrationProfile(fixture: fixture)
         let downloadsRoot = fixture.root.appendingPathComponent("Downloads", isDirectory: true)
-        let validOriginals = downloadsRoot.appendingPathComponent("212/originals", isDirectory: true)
+        let validOriginals = downloadsRoot.appendingPathComponent("212", isDirectory: true)
         try FileManager.default.createDirectory(
             at: validOriginals,
             withIntermediateDirectories: true
@@ -305,7 +336,7 @@ final class SMBStorageBackendTests: XCTestCase {
         XCTAssertEqual(finalSnapshot.galleries.first(where: { $0.gid == 211 })?.state, .skipped)
         XCTAssertEqual(finalSnapshot.galleries.first(where: { $0.gid == 212 })?.state, .completed)
         let remoteFiles = await fixture.server.files()
-        XCTAssertEqual(remoteFiles["EhViewer/212/originals/00000001.jpg"], Data("next".utf8))
+        XCTAssertEqual(remoteFiles["EhViewer/212/00000001.jpg"], Data("next".utf8))
     }
 
     func testStorageMigrationRestoresPartialFileAndResumesAfterRestart() async throws {
@@ -371,7 +402,7 @@ final class SMBStorageBackendTests: XCTestCase {
             await restored.snapshot()?.state == .completed
         }
         XCTAssertEqual(
-            try Data(contentsOf: downloadsRoot.appendingPathComponent("303/originals/00000001.jpg")),
+            try Data(contentsOf: downloadsRoot.appendingPathComponent("303/00000001.jpg")),
             page
         )
     }
@@ -420,7 +451,7 @@ final class SMBStorageBackendTests: XCTestCase {
         await migration.cancel()
         let cancelledSnapshot = await migration.snapshot()
         XCTAssertEqual(cancelledSnapshot?.state, .cancelled)
-        let originals = downloadsRoot.appendingPathComponent("404/originals")
+        let originals = downloadsRoot.appendingPathComponent("404")
         let children = try FileManager.default.contentsOfDirectory(
             at: originals,
             includingPropertiesForKeys: nil
@@ -962,6 +993,7 @@ private actor FakeSMBServer {
     private var moveLog: [(String, String)] = []
     private var nextWriteError: AppError?
     private var nextMoveError: AppError?
+    private var nextReadError: AppError?
     private var readDelay: Duration?
 
     func seedDirectory(_ path: String) {
@@ -983,6 +1015,7 @@ private actor FakeSMBServer {
     func moves() -> [(String, String)] { moveLog }
     func failNextWrite(with error: AppError) { nextWriteError = error }
     func failNextMove(with error: AppError) { nextMoveError = error }
+    func failNextRead(with error: AppError) { nextReadError = error }
     func setReadDelay(milliseconds: Int) {
         readDelay = .milliseconds(max(0, milliseconds))
     }
@@ -1025,6 +1058,10 @@ private actor FakeSMBServer {
     }
 
     func read(path: String, range: GalleryResourceReadRange?) async throws -> Data {
+        if let error = nextReadError {
+            nextReadError = nil
+            throw error
+        }
         if let readDelay { try await Task.sleep(for: readDelay) }
         guard let data = storedFiles[normalized(path)] else { throw AppError.file(.notFound) }
         guard let range else { return data }

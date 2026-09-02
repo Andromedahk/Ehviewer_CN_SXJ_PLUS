@@ -70,6 +70,31 @@ final class ParserFixtureTests: XCTestCase {
         XCTAssertEqual(result.galleries.first?.simpleLanguage, "EN")
     }
 
+    func testReliabilityPageDriftToleratesExtraMarkupAndFailsWithTypedStructuralError() throws {
+        let source = try XCTUnwrap(String(
+            data: fixtureData("GalleryListParserNew3.html"),
+            encoding: .utf8
+        ))
+        let wrapped = source.replacingOccurrences(
+            of: "<table class=\"itg",
+            with: "<aside data-site-revision=\"future\"></aside><table class=\"future-layout itg"
+        )
+        let tolerantResult = try GalleryListParser.parse(Data(wrapped.utf8))
+        XCTAssertEqual(tolerantResult.galleries.count, 25)
+
+        let incompatible = Data("""
+            <html><body><main class="future-gallery-list">
+            <a href="/g/42/token/"><span>Changed layout</span></a>
+            </main></body></html>
+            """.utf8)
+        XCTAssertThrowsError(try GalleryListParser.parse(incompatible)) { error in
+            XCTAssertEqual(
+                error as? GalleryParsingError,
+                .missingRequiredElement("itg")
+            )
+        }
+    }
+
     func testFavoritesFixtureParsesCategoriesOrderPaginationAndGalleryRows() throws {
         let result = try FavoritesParser.parse(fixtureData("FavoritesListParser.html"))
 

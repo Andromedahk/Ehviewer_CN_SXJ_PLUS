@@ -462,7 +462,6 @@ public actor LocalGalleryArchiveCoordinator: LocalGalleryArchiveControlling {
         let normalized = try validatedDirectoryName(directoryName)
         return localDownloadRoot
             .appendingPathComponent(normalized, isDirectory: true)
-            .appendingPathComponent("originals", isDirectory: true)
     }
 
     private func validatedDirectoryName(_ value: String) throws -> String {

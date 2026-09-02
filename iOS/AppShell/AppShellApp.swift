@@ -21,7 +21,7 @@ struct EhViewerApp: App {
                 localTags: container.localTags,
                 nasDeletions: container.nasDeletionQueue
             )
-            Task { await container.downloads.performBackgroundMaintenance() }
+            Task { await container.downloads.resumeScheduling() }
             Task { await container.localTags.prepareIndex() }
             Task { await container.nasDeletionQueue.restoreAfterLaunch() }
             Task { await container.galleryArchive.restoreAfterLaunch() }
@@ -43,9 +43,17 @@ struct EhViewerApp: App {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .background, let container else { return }
-            Task { await container.galleryArchive.pause() }
-            Task { await container.lanMigration.pause() }
+            guard let container else { return }
+            switch phase {
+            case .active:
+                Task { await container.downloads.resumeScheduling() }
+            case .background:
+                Task { await container.downloads.suspendScheduling() }
+                Task { await container.galleryArchive.pause() }
+                Task { await container.lanMigration.pause() }
+            default:
+                break
+            }
         }
     }
 }
